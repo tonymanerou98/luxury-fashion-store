@@ -1,0 +1,72 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ink: #0c0a09;
+  --color-ink-soft: #1c1917;
+  --color-stone: #44403c;
+  --color-muted: #78716c;
+  --color-line: #e7e2da;
+  --color-paper: #ffffff;
+  --color-cream: #faf8f5;
+  --color-sand: #f3efe9;
+  /* Gold: #a16207 passes WCAG AA on white; the lighter tone is for dark surfaces. */
+  --color-gold: #a16207;
+  --color-gold-light: #c9a24b;
+  --color-gold-pale: #e5c77f;
+  --color-danger: #b42318;
+  --color-success: #1f7a4d;
+
+  --font-serif: var(--font-cormorant), "Cormorant Garamond", Georgia, serif;
+  --font-sans: var(--font-montserrat), "Montserrat", system-ui, sans-serif;
+
+  --ease-luxe: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@layer base {
+  html {
+    -webkit-font-smoothing: antialiased;
+    scroll-behavior: smooth;
+  }
+  body {
+    @apply bg-paper font-sans text-ink;
+  }
+  ::selection {
+    @apply bg-gold-pale text-ink;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-gold);
+    outline-offset: 3px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html {
+      scroll-behavior: auto;
+    }
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility container-luxe {
+  @apply mx-auto w-full max-w-[1440px] px-5 sm:px-8 lg:px-12;
+}
+
+@utility eyebrow {
+  @apply text-[11px] font-medium uppercase tracking-[0.32em];
+}
+
+@utility heading-serif {
+  @apply font-serif font-light tracking-tight;
+}
+
+@utility gold-rule {
+  background: linear-gradient(90deg, transparent, var(--color-gold-light), transparent);
+  height: 1px;
+}
+
+@utility input-luxe {
+  @apply w-full border border-line bg-paper px-4 py-3 text-sm text-ink transition-colors duration-300 placeholder:text-muted/70 focus:border-ink focus:outline-none;
+}
