@@ -13,6 +13,7 @@ import { Reveal } from "@/components/ui/reveal";
 import { ClearCart } from "@/components/shop/clear-cart";
 import { formatOre } from "@/lib/utils";
 import { conditionInfo } from "@/lib/catalog";
+import { TrackingTimeline } from "@/components/shop/tracking-timeline";
 
 export const metadata: Metadata = { title: "Ordrebekreftelse", robots: { index: false } };
 type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string }> };
@@ -32,19 +33,37 @@ async function OrderContent({ params, searchParams }: Props) {
   const access = await db.order.findUnique({ where: { id }, select: { accessToken: true } });
   if (!access || !isValidOrderToken(access.accessToken, t)) notFound();
   await syncPaymentStatus(id);
-  const order = await db.order.findUnique({ where: { id }, include: { items: true } });
+  const order = await db.order.findUnique({ where: { id }, include: { items: true, shipment: true } });
   if (!order) notFound();
 
   const paid = order.status !== "PENDING_PAYMENT" && order.status !== "CANCELLED";
   const notConfigured = order.paymentStatus === "NOT_CONFIGURED";
   const failed = order.paymentStatus === "FAILED";
 
-  const state = paid
+  const shippedState = ["SHIPPED", "DELIVERED"].includes(order.status);
+  const state = order.status === "REFUNDED"
+    ? {
+        icon: CheckCircle2,
+        eyebrow: "Refundert",
+        title: "Ordren er tilbakebetalt",
+        text: "Beløpet er refundert til betalingsmåten du brukte. Det kan ta noen dager før det vises hos banken.",
+      }
+    : shippedState
+    ? {
+        icon: CheckCircle2,
+        eyebrow: order.status === "DELIVERED" ? "Levert" : "Sendt",
+        title: order.status === "DELIVERED" ? "Pakken er levert" : "Pakken er på vei",
+        text: "Følg pakken med sporingsnummeret under.",
+      }
+    : paid
     ? {
         icon: CheckCircle2,
         eyebrow: "Takk for handelen",
         title: "Bestillingen er bekreftet",
-        text: `Vi har mottatt betalingen din. En bekreftelse sendes til ${order.email}.`,
+        text:
+          order.paymentStatus === "AUTHORIZED"
+            ? `Betalingen er godkjent. Beløpet er reservert og trekkes først når pakken sendes. En bekreftelse sendes til ${order.email}.`
+            : `Vi har mottatt betalingen din. En bekreftelse sendes til ${order.email}.`,
       }
     : notConfigured
       ? {
@@ -66,6 +85,16 @@ async function OrderContent({ params, searchParams }: Props) {
             title: "Vi venter på bekreftelse",
             text: "Betalingen behandles. Oppdater siden om et øyeblikk hvis statusen ikke endres.",
           };
+
+  const liveShipment = order.shipment?.status === "BOOKED" && !order.shipment.testMode ? order.shipment : null;
+  const trackingNumber = liveShipment?.trackingNumber ?? order.trackingNumber;
+  const postenManual = !liveShipment && (!order.shippingCarrier || ["bring", "fixed"].includes(order.shippingCarrier));
+  const tracking = {
+    number: trackingNumber,
+    url:
+      liveShipment?.trackingUrl ??
+      (trackingNumber && postenManual ? `https://sporing.posten.no/sporing/${encodeURIComponent(trackingNumber)}` : null),
+  };
 
   return (
     <div className="container-luxe max-w-4xl py-16 sm:py-24">
@@ -96,7 +125,37 @@ async function OrderContent({ params, searchParams }: Props) {
             <br />
             {order.postalCode} {order.city}
           </p>
-          <p className="mt-4 text-xs text-muted">{shippingLabel(order.shippingMethod)}</p>
+          <p className="mt-4 text-xs text-muted">{shippingLabel(order)}</p>
+          {shippedState && tracking.number && (
+            <p className="mt-3 text-sm">
+              Sporingsnummer:{" "}
+              {tracking.url ? (
+                <a href={tracking.url} target="_blank" rel="noopener noreferrer" className="underline underline-offset-4 hover:text-gold">
+                  {tracking.number}
+                </a>
+              ) : (
+                <strong className="font-mono">{tracking.number}</strong>
+              )}
+            </p>
+          )}
+          {shippedState && liveShipment?.trackingNumber && (
+            <Suspense fallback={null}>
+              <TrackingTimeline carrier={liveShipment.carrier} trackingNumber={liveShipment.trackingNumber} />
+            </Suspense>
+          )}
+          {order.pickupPointName && (
+            <p className="mt-3 text-sm leading-relaxed">
+              <span className="text-xs tracking-[0.12em] text-stone uppercase">Hentested</span>
+              <br />
+              {order.pickupPointName}
+              {order.pickupPointAddress && (
+                <>
+                  <br />
+                  <span className="text-muted">{order.pickupPointAddress}</span>
+                </>
+              )}
+            </p>
+          )}
         </div>
         <div>
           <h2 className="eyebrow text-stone">Oppsummering</h2>

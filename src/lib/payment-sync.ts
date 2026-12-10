@@ -17,9 +17,12 @@ export async function syncPaymentStatus(orderId: string) {
   try {
     if (order.paymentProvider === "stripe" && isStripeConfigured()) {
       const session = await getStripeSessionStatus(order.paymentReference);
-      if (session.paid && session.orderId === order.id && session.amountTotal === order.totalOre) {
+      const matches = session.orderId === order.id && session.amountTotal === order.totalOre;
+      if (matches && session.state === "authorized" && session.amountCapturable === order.totalOre) {
+        await markOrderPaid(order.id, "AUTHORIZED");
+      } else if (matches && session.state === "captured") {
         await markOrderPaid(order.id, "CAPTURED");
-      } else if (session.expired) {
+      } else if (session.state === "expired" || session.state === "cancelled") {
         await markPaymentFailed(order.id);
       }
     }

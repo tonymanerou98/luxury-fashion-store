@@ -149,6 +149,18 @@ export function ProductForm({ product }: { product?: Product }) {
           <Error msg={err.compareAtPrice} />
         </label>
         <label className="block">
+          <span className={label}>Fraktvekt i gram (valgfritt)</span>
+          <input
+            name="weightGrams"
+            type="number"
+            min={10}
+            defaultValue={product?.weightGrams ?? ""}
+            placeholder="Standard for kategorien"
+            className={cn("input-luxe", err.weightGrams && "border-danger")}
+          />
+          <Error msg={err.weightGrams} />
+        </label>
+        <label className="block">
           <span className={label}>Kategori</span>
           <select name="category" defaultValue={product?.category ?? ""} className={cn("input-luxe", err.category && "border-danger")}>
             <option value="" disabled>Velg …</option>

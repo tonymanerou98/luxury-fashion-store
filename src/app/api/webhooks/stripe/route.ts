@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import type Stripe from "stripe";
 import { getStripe } from "@/lib/payments/stripe";
 import { isStripeConfigured } from "@/lib/config";
-import { markOrderPaid, markPaymentFailed } from "@/lib/orders";
+import { syncPaymentStatus } from "@/lib/payment-sync";
 import { db } from "@/lib/db";
 
 export async function POST(request: Request) {
@@ -19,20 +19,25 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid signature" }, { status: 400 });
   }
 
-  if (event.type === "checkout.session.completed" || event.type === "checkout.session.async_payment_succeeded") {
-    const session = event.data.object;
-    const orderId = session.metadata?.orderId;
-    if (orderId && session.payment_status === "paid") {
-      const order = await db.order.findUnique({ where: { id: orderId } });
-      if (order && order.totalOre === session.amount_total) {
-        await markOrderPaid(orderId, "CAPTURED");
-      }
-    }
+  // The event only tells us *which* order to look at: its status is always
+  // re-read from Stripe (session + PaymentIntent) before anything changes.
+  let orderId: string | undefined;
+  if (event.type.startsWith("checkout.session.")) {
+    orderId = (event.data.object as Stripe.Checkout.Session).metadata?.orderId;
+  } else if (event.type.startsWith("payment_intent.")) {
+    orderId = (event.data.object as Stripe.PaymentIntent).metadata?.orderId;
   }
 
-  if (event.type === "checkout.session.expired" || event.type === "checkout.session.async_payment_failed") {
-    const orderId = event.data.object.metadata?.orderId;
-    if (orderId) await markPaymentFailed(orderId);
+  if (orderId) {
+    const order = await db.order.findUnique({ where: { id: orderId } });
+    if (order?.paymentProvider === "stripe" && order.paymentReference) {
+      if (order.status === "PENDING_PAYMENT") {
+        await syncPaymentStatus(order.id);
+      } else if (event.type === "payment_intent.canceled" && order.paymentStatus === "AUTHORIZED") {
+        // The card authorisation expired or was cancelled in the Stripe Dashboard.
+        await db.order.update({ where: { id: order.id }, data: { paymentStatus: "VOIDED" } });
+      }
+    }
   }
 
   return NextResponse.json({ received: true });

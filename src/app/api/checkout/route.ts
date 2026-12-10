@@ -73,7 +73,7 @@ export async function POST(request: Request) {
         number: order.number,
         email: order.email,
         shippingOre: order.shippingOre,
-        shippingLabel: shippingLabel(order.shippingMethod),
+        shippingLabel: shippingLabel(order),
         items: order.items,
       });
       await db.order.update({

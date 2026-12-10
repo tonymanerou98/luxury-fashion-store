@@ -101,6 +101,8 @@ export interface Product {
   conditionNote: string | null;
   featured: boolean;
   active: boolean;
+  /** Shipping weight in grams, if set by the admin (else a category default is used) */
+  weightGrams: number | null;
   createdAt: string;
 }
 
@@ -148,6 +150,7 @@ export function toProduct(row: DbProduct): Product {
     conditionNote: row.listingType === "brukt" ? row.conditionNote : null,
     featured: row.featured,
     active: row.active,
+    weightGrams: row.weightGrams ?? null,
     createdAt: row.createdAt.toISOString(),
   };
 }

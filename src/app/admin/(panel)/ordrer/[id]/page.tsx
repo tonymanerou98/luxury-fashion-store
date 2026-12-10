@@ -8,11 +8,37 @@ import { OrderStatusForm } from "@/components/admin/order-status-form";
 import { ProductImage } from "@/components/ui/product-image";
 import { formatDate, formatOre } from "@/lib/utils";
 import { conditionInfo } from "@/lib/catalog";
+import { Suspense } from "react";
+import { ShipmentPanel } from "@/components/admin/shipment-panel";
+import { TrackingTimeline } from "@/components/shop/tracking-timeline";
+import { canBook, CARRIER_NAMES, defaultParcel, itemWeightGrams, type CarrierId } from "@/lib/carriers";
 
 export default async function AdminOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const order = await db.order.findUnique({ where: { id }, include: { items: true } });
+  const order = await db.order.findUnique({ where: { id }, include: { items: true, shipment: true } });
   if (!order) notFound();
+
+  const products = await db.product.findMany({
+    where: { id: { in: order.items.flatMap((i) => (i.productId ? [i.productId] : [])) } },
+    select: { id: true, weightGrams: true, category: true },
+  });
+  const byId = new Map(products.map((p) => [p.id, p]));
+  const itemsGrams = order.items.reduce((sum, i) => {
+    const p = i.productId ? byId.get(i.productId) : undefined;
+    return sum + i.quantity * itemWeightGrams(p ?? { weightGrams: null, category: "" });
+  }, 0);
+  const shipment = order.shipment;
+  const parcel = shipment && shipment.status !== "CANCELLED"
+    ? { weightGrams: shipment.weightGrams, lengthCm: shipment.lengthCm, widthCm: shipment.widthCm, heightCm: shipment.heightCm }
+    : defaultParcel(itemsGrams);
+  const bookable = canBook(order.shippingCarrier);
+  const carrierName = order.shippingCarrier ? (CARRIER_NAMES[order.shippingCarrier as CarrierId] ?? order.shippingCarrier) : null;
+  const blockedReason = bookable
+    ? null
+    : order.shippingCarrier === "fixed" || !order.shippingCarrier
+      ? "Ordren har fast fraktpris uten transportørintegrasjon. Bestill frakt i transportørens portal og skriv inn sporingsnummeret under «Behandle»."
+      : `${carrierName}: API-nøkler eller avsenderadresse mangler (se README). Bestill i transportørens portal inntil videre.`;
+  const liveShipment = shipment?.status === "BOOKED" && !shipment.testMode ? shipment : null;
 
   return (
     <div className="max-w-5xl space-y-8">
@@ -55,7 +81,7 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
           </ul>
           <dl className="mt-4 space-y-2 border-t border-line pt-4 text-sm">
             <div className="flex justify-between"><dt className="text-muted">Delsum</dt><dd>{formatOre(order.subtotalOre)}</dd></div>
-            <div className="flex justify-between"><dt className="text-muted">Frakt – {shippingLabel(order.shippingMethod)}</dt><dd>{formatOre(order.shippingOre)}</dd></div>
+            <div className="flex justify-between"><dt className="text-muted">Frakt – {shippingLabel(order)}</dt><dd>{formatOre(order.shippingOre)}</dd></div>
             <div className="flex justify-between text-base"><dt>Totalt</dt><dd className="font-serif text-2xl">{formatOre(order.totalOre)}</dd></div>
           </dl>
           {order.notes && (
@@ -78,6 +104,37 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
               />
             </div>
           </section>
+          <section className="border border-line bg-paper p-6">
+            <h2 className="font-serif text-2xl">Forsendelse</h2>
+            <div className="mt-4">
+              <ShipmentPanel
+                orderId={order.id}
+                orderStatus={order.status}
+                paymentStatus={order.paymentStatus}
+                carrierName={order.shippingServiceName ?? carrierName}
+                canBook={bookable}
+                bookingBlockedReason={blockedReason}
+                defaults={parcel}
+                shipment={
+                  shipment && shipment.status !== "CANCELLED"
+                    ? {
+                        status: shipment.status,
+                        testMode: shipment.testMode,
+                        shipmentNumber: shipment.shipmentNumber,
+                        trackingNumber: shipment.trackingNumber,
+                        trackingUrl: shipment.trackingUrl,
+                        lastError: shipment.lastError,
+                      }
+                    : null
+                }
+              />
+            </div>
+            {liveShipment?.trackingNumber && (
+              <Suspense fallback={null}>
+                <TrackingTimeline carrier={liveShipment.carrier} trackingNumber={liveShipment.trackingNumber} />
+              </Suspense>
+            )}
+          </section>
           <section className="border border-line bg-paper p-6 text-sm">
             <h2 className="font-serif text-2xl">Kunde</h2>
             <p className="mt-4">{order.customerName}</p>
@@ -89,12 +146,29 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
               <br />
               {order.postalCode} {order.city}, Norge
             </p>
+            {order.pickupPointName && (
+              <p className="mt-4">
+                <span className="text-xs tracking-[0.12em] text-stone uppercase">Hentested</span>
+                <br />
+                {order.pickupPointName}
+                {order.pickupPointAddress && <><br /><span className="text-muted">{order.pickupPointAddress}</span></>}
+                {order.pickupPointId && <><br /><span className="font-mono text-[11px] text-muted">ID {order.pickupPointId}</span></>}
+              </p>
+            )}
           </section>
           <section className="border border-line bg-paper p-6 text-sm">
             <h2 className="font-serif text-2xl">Betaling</h2>
             <p className="mt-4">{order.paymentProvider === "stripe" ? "Kort (Stripe)" : "Vipps"}</p>
             <PaymentStatusLabel status={order.paymentStatus} />
             {order.paymentReference && <p className="mt-2 break-all font-mono text-[11px] text-muted">{order.paymentReference}</p>}
+            {order.paymentStatus === "AUTHORIZED" && (
+              <p className="mt-3 text-xs text-muted">
+                Beløpet er reservert og trekkes når ordren merkes som sendt.
+                {order.paymentProvider === "stripe" && " Kortreservasjoner varer ca. 7 dager – send innen den tid."}
+              </p>
+            )}
+            {order.paymentCapturedAt && <p className="mt-2 text-xs text-muted">Trukket {formatDate(order.paymentCapturedAt)}</p>}
+            {order.refundedAt && <p className="mt-2 text-xs text-muted">Refundert / frigitt {formatDate(order.refundedAt)}</p>}
           </section>
         </div>
       </div>

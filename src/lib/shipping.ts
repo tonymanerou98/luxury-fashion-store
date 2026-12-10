@@ -1,12 +1,19 @@
 /**
- * Shipping options for deliveries within Norway.
+ * Delivery within Norway.
  *
- * Prices are fixed here so checkout works without a carrier account.
- * When a Bring/Posten (Mybring) agreement is in place, replace
- * `getShippingOptions` with a call to the Bring Shipping Guide API and
- * book consignments from the admin order view.
+ * Real prices come from the carrier APIs (src/lib/carriers). The flat rates
+ * below are the shop's own prices for manual shipping, offered only when
+ * SHIPPING_FIXED_RATES=true.
  */
-export const FREE_SHIPPING_THRESHOLD_NOK = 1500;
+
+/** Free shipping to pickup points and parcel lockers above this amount (0 = no offer). */
+export const FREE_SHIPPING_THRESHOLD_NOK = (() => {
+  const raw = process.env.NEXT_PUBLIC_FREE_SHIPPING_THRESHOLD_NOK;
+  const n = raw === undefined || raw === "" ? 1500 : Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+})();
+
+export const CARRIERS_TEXT = "Posten / Bring, PostNord og Helthjem";
 
 export const SHIPPING_METHODS = [
   {

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { Clock, Mail, MapPin, Phone } from "lucide-react";
 import { ContactForm } from "@/components/shop/contact-form";
 import { Reveal } from "@/components/ui/reveal";
-import { FREE_SHIPPING_THRESHOLD_NOK, SHIPPING_METHODS } from "@/lib/shipping";
+import { CARRIERS_TEXT, FREE_SHIPPING_THRESHOLD_NOK } from "@/lib/shipping";
 import { formatNOK } from "@/lib/utils";
 import { COMPANY } from "@/lib/company";
 import Link from "next/link";
@@ -68,12 +68,14 @@ export default function ContactPage() {
             <section id="levering" className="scroll-mt-28 lg:scroll-mt-36">
               <h2 className="heading-serif text-4xl">Levering og retur</h2>
               <ul className="mt-6 space-y-4 text-sm leading-relaxed text-stone">
-                {SHIPPING_METHODS.map((m) => (
-                  <li key={m.id}>
-                    <strong className="font-medium text-ink">{m.label}</strong> ({m.carrier}) – {formatNOK(m.priceNok)}, {m.eta}.
-                  </li>
-                ))}
-                <li>Fri frakt til hentested ved kjøp over {formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.</li>
+                <li>
+                  Vi sender med <strong className="font-medium text-ink">{CARRIERS_TEXT}</strong>: hentested, pakkeboks
+                  eller hjemlevering, avhengig av adressen din.
+                </li>
+                <li>Den eksakte fraktprisen for din adresse vises i kassen før du betaler.</li>
+                {FREE_SHIPPING_THRESHOLD_NOK > 0 && (
+                  <li>Fri frakt til hentested og pakkeboks ved kjøp over {formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.</li>
+                )}
                 <li>Vi leverer til hele fastlands-Norge (ikke Svalbard og Jan Mayen, som har egne avgiftsregler).</li>
                 <li>14 dagers angrerett, og 30 dagers åpent kjøp for ubrukte plagg med merkelapper.</li>
               </ul>

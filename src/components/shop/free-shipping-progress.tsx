@@ -5,6 +5,7 @@ import { FREE_SHIPPING_THRESHOLD_NOK } from "@/lib/shipping";
 import { formatNOK } from "@/lib/utils";
 
 export function FreeShippingProgress({ subtotal }: { subtotal: number }) {
+  if (FREE_SHIPPING_THRESHOLD_NOK <= 0) return null;
   const remaining = Math.max(0, FREE_SHIPPING_THRESHOLD_NOK - subtotal);
   const progress = Math.min(1, subtotal / FREE_SHIPPING_THRESHOLD_NOK);
   return (

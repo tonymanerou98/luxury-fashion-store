@@ -30,11 +30,14 @@ export function OrderStatusForm({
         </select>
       </label>
       <label className="block">
-        <span className="mb-2 block text-xs tracking-[0.12em] text-stone uppercase">Sporingsnummer (Posten/Bring)</span>
+        <span className="mb-2 block text-xs tracking-[0.12em] text-stone uppercase">Sporingsnummer (ved manuell forsendelse)</span>
         <input name="trackingNumber" defaultValue={trackingNumber ?? ""} className="input-luxe" />
       </label>
-      {provider === "vipps" && (
-        <p className="text-xs text-muted">Vipps: beløpet trekkes automatisk når status settes til «Sendt».</p>
+      {(provider === "vipps" || provider === "stripe") && (
+        <p className="text-xs text-muted">
+          Reservert beløp trekkes når status settes til «Sendt». «Kansellert» frigir en reservasjon; «Refundert»
+          tilbakebetaler et trukket beløp.
+        </p>
       )}
       {state.error && <p className="text-sm text-danger" role="alert">{state.error}</p>}
       {state.success && <p className="text-sm text-success" role="status">{state.success}</p>}

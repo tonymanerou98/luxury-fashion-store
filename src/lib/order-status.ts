@@ -18,4 +18,6 @@ export const PAYMENT_STATUSES = {
   AUTHORIZED: "Reservert",
   CAPTURED: "Trukket",
   FAILED: "Feilet / avbrutt",
+  VOIDED: "Reservasjon frigitt",
+  REFUNDED: "Refundert",
 } as const;

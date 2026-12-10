@@ -1,10 +1,12 @@
 import Link from "next/link";
 import { db } from "@/lib/db";
 import { paymentAvailability } from "@/lib/config";
+import { carrierStatus } from "@/lib/carriers";
 import { OrderStatusBadge } from "@/components/admin/status-badge";
 import { formatDate, formatOre } from "@/lib/utils";
 
 export default async function AdminDashboard() {
+  const carriers = carrierStatus();
   const [productCount, activeCount, lowStock, orderCount, pendingCount, revenue, recent, unreadMessages] =
     await Promise.all([
       db.product.count(),
@@ -86,6 +88,35 @@ export default async function AdminDashboard() {
             </ul>
             {(!payments.stripe || !payments.vipps) && (
               <p className="mt-4 text-xs text-muted">Legg inn API-nøkler i miljøvariablene for å aktivere. Se README.</p>
+            )}
+          </section>
+          <section className="border border-line bg-paper p-6">
+            <h2 className="font-serif text-2xl">Frakt</h2>
+            <ul className="mt-4 space-y-2 text-sm">
+              {(
+                [
+                  ["Avsenderadresse", carriers.shipFrom],
+                  ["Posten / Bring", carriers.bring],
+                  ["PostNord", carriers.postnord],
+                  ["Helthjem", carriers.helthjem],
+                ] as const
+              ).map(([name, ok]) => (
+                <li key={name} className="flex justify-between">
+                  {name}
+                  <span className={ok ? "text-success" : "text-gold"}>{ok ? "Aktiv" : "Ikke konfigurert"}</span>
+                </li>
+              ))}
+              {carriers.fixed && (
+                <li className="flex justify-between">
+                  Faste fraktpriser
+                  <span>På</span>
+                </li>
+              )}
+            </ul>
+            {!(carriers.bring || carriers.postnord || carriers.helthjem) && (
+              <p className="mt-4 text-xs text-muted">
+                Kunder kan ikke velge levering før minst én transportør er koblet til. Se README.
+              </p>
             )}
           </section>
           <section className="border border-line bg-paper p-6">

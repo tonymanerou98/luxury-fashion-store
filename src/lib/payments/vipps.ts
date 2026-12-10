@@ -12,9 +12,9 @@ import { isVippsConfigured, siteUrl } from "../config";
  */
 
 const BASE_URL =
-  process.env.VIPPS_ENV === "production"
-    ? "https://api.vipps.no"
-    : "https://apitest.vipps.no";
+  // Local test servers only: ignored in production builds.
+  (process.env.NODE_ENV !== "production" && process.env.VIPPS_API_URL) ||
+  (process.env.VIPPS_ENV === "production" ? "https://api.vipps.no" : "https://apitest.vipps.no");
 
 function commonHeaders() {
   return {

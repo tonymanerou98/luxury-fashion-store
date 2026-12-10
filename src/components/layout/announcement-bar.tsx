@@ -6,7 +6,7 @@ import { FREE_SHIPPING_THRESHOLD_NOK } from "@/lib/shipping";
 import { formatNOK } from "@/lib/utils";
 
 const MESSAGES = [
-  `Fri frakt i hele Norge over ${formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}`,
+  ...(FREE_SHIPPING_THRESHOLD_NOK > 0 ? [`Fri frakt til hentested over ${formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}`] : []),
   "Sikker betaling med Vipps, Visa og Mastercard",
   "30 dagers åpent kjøp og enkel retur",
 ];

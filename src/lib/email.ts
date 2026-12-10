@@ -1,5 +1,5 @@
 import "server-only";
-import type { Order, OrderItem } from "@prisma/client";
+import type { Order, OrderItem, Shipment } from "@prisma/client";
 import { COMPANY } from "./company";
 import { siteUrl } from "./config";
 import { conditionInfo } from "./catalog";
@@ -56,13 +56,23 @@ function itemsTable(order: Order & { items: OrderItem[] }) {
 <tr><td style="padding:8px 0;font-size:16px"><strong>Totalt (inkl. mva.)</strong></td><td align="right" style="font-size:16px"><strong>${formatOre(order.totalOre)}</strong></td></tr></table>`;
 }
 
+function deliveryBlock(order: Order) {
+  const service = order.shippingServiceName ? `<strong>Levering</strong><br>${escape(order.shippingServiceName)}` : "";
+  const point = order.pickupPointName
+    ? `<br><br><strong>Hentested</strong><br>${escape(order.pickupPointName)}${order.pickupPointAddress ? `<br>${escape(order.pickupPointAddress)}` : ""}`
+    : "";
+  return service || point ? `<p style="font-size:14px;line-height:1.6">${service}${point}</p>` : "";
+}
+
 function orderLink(order: Order) {
   return `${siteUrl()}/ordre/${order.id}?t=${order.accessToken ?? ""}`;
 }
 
 export async function sendOrderConfirmation(order: Order & { items: OrderItem[] }, paid: boolean) {
   const intro = paid
-    ? "Takk for handelen! Vi har mottatt betalingen din og gjør pakken klar."
+    ? order.paymentStatus === "AUTHORIZED"
+      ? "Takk for handelen! Betalingen er godkjent. Beløpet er reservert og trekkes først når pakken sendes."
+      : "Takk for handelen! Vi har mottatt betalingen din og gjør pakken klar."
     : "Takk for bestillingen! Nettbetaling er ikke aktivert ennå, så ingen beløp er trukket. Vi tar kontakt for å fullføre betalingen.";
   const html = layout(
     "Ordrebekreftelse",
@@ -71,6 +81,7 @@ export async function sendOrderConfirmation(order: Order & { items: OrderItem[] 
 <p style="font-size:14px">Ordrenummer: <strong>${order.number}</strong></p>
 ${itemsTable(order)}
 <p style="font-size:14px;line-height:1.6;margin-top:20px"><strong>Leveres til</strong><br>${escape(order.customerName)}<br>${escape(order.addressLine1)}${order.addressLine2 ? `<br>${escape(order.addressLine2)}` : ""}<br>${escape(order.postalCode)} ${escape(order.city)}</p>
+${deliveryBlock(order)}
 <p style="margin-top:24px"><a href="${orderLink(order)}" style="background:#0c0a09;color:#ffffff;padding:14px 24px;text-decoration:none;font-size:12px;letter-spacing:3px">SE ORDREN</a></p>
 <p style="font-size:12px;color:#78716c;margin-top:24px">Du har 14 dagers angrerett fra du mottar varene. Se kjøpsvilkårene på ${siteUrl()}/vilkar.</p>`,
   );
@@ -87,16 +98,32 @@ ${itemsTable(order)}
   return ok;
 }
 
-export async function sendShippedEmail(order: Order) {
-  const tracking = order.trackingNumber
-    ? `<p style="font-size:14px">Sporingsnummer: <a href="https://sporing.posten.no/sporing/${encodeURIComponent(order.trackingNumber)}">${escape(order.trackingNumber)}</a></p>`
+export async function sendShippedEmail(
+  order: Order,
+  shipment?: Pick<Shipment, "carrier" | "trackingNumber" | "trackingUrl"> | null,
+) {
+  const trackingNumber = shipment?.trackingNumber ?? order.trackingNumber;
+  // Tracking links only from the carrier's API (Bring returns one when
+  // booking). Orders sent with Posten/Bring by hand use Posten's tracking page.
+  const postenManual = !shipment && (!order.shippingCarrier || ["bring", "fixed"].includes(order.shippingCarrier));
+  const trackingUrl =
+    shipment?.trackingUrl ??
+    (trackingNumber && postenManual ? `https://sporing.posten.no/sporing/${encodeURIComponent(trackingNumber)}` : null);
+  const tracking = trackingNumber
+    ? `<p style="font-size:14px">Sporingsnummer: ${
+        trackingUrl ? `<a href="${escape(trackingUrl)}">${escape(trackingNumber)}</a>` : `<strong>${escape(trackingNumber)}</strong>`
+      }</p>`
+    : "";
+  const service = order.shippingServiceName ?? "Posten/Bring";
+  const pickup = order.pickupPointName
+    ? `<p style="font-size:14px;line-height:1.6">Du får beskjed fra transportøren når pakken kan hentes på<br><strong>${escape(order.pickupPointName)}</strong>${order.pickupPointAddress ? `<br>${escape(order.pickupPointAddress)}` : ""}</p>`
     : "";
   return send(
     order.email,
     `Ordren din ${order.number} er sendt`,
     layout(
       "Pakken er på vei",
-      `<p style="font-size:14px;line-height:1.6">Hei ${escape(order.customerName.split(" ")[0])}, ordren din <strong>${order.number}</strong> er sendt med Posten/Bring.</p>${tracking}<p><a href="${orderLink(order)}">Se ordren</a></p>`,
+      `<p style="font-size:14px;line-height:1.6">Hei ${escape(order.customerName.split(" ")[0])}, ordren din <strong>${order.number}</strong> er sendt med ${escape(service)}.</p>${tracking}${pickup}<p style="margin-top:24px"><a href="${orderLink(order)}" style="background:#0c0a09;color:#ffffff;padding:14px 24px;text-decoration:none;font-size:12px;letter-spacing:3px">FØLG PAKKEN</a></p>`,
     ),
   );
 }

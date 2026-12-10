@@ -35,6 +35,8 @@ model Product {
   /// JSON array of image URLs
   images         String
   stock          Int         @default(0)
+  /// Shipping weight in grams (packed). Null = default weight for the category
+  weightGrams    Int?
   /// ny (new) | brukt (second hand)
   listingType    String      @default("ny")
   /// Only for second hand: som-ny | svaert-god | god | akseptabel
@@ -74,7 +76,20 @@ model Order {
   postalCode        String
   city              String
   country           String      @default("NO")
+  /// Option id chosen at checkout, e.g. "bring:5800" or "fixed:posten-pakke"
   shippingMethod    String
+  /// bring | postnord | helthjem | fixed
+  shippingCarrier   String?
+  /// Carrier product/service code, e.g. 5800 (Bring), 19 (PostNord), 86 (Helthjem)
+  shippingServiceCode String?
+  /// Customer-facing name of the delivery option, e.g. "Bring – Pakke til hentested"
+  shippingServiceName String?
+  /// Carrier price incl. VAT at checkout, in øre (what the shop pays the carrier)
+  shippingCostOre   Int?
+  /// Pickup point / parcel locker chosen by the customer
+  pickupPointId     String?
+  pickupPointName   String?
+  pickupPointAddress String?
   /// Amounts are stored in øre to avoid rounding errors
   subtotalOre       Int
   shippingOre       Int
@@ -85,9 +100,13 @@ model Order {
   stockDeducted     Boolean     @default(false)
   confirmationSentAt DateTime?
   shippedEmailSentAt DateTime?
+  /// When the payment was captured (Vipps/Stripe), i.e. when the goods were shipped
+  paymentCapturedAt DateTime?
+  refundedAt        DateTime?
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
   items             OrderItem[]
+  shipment          Shipment?
 
   @@index([status])
 }
@@ -117,4 +136,38 @@ model ContactMessage {
   message   String
   handled   Boolean  @default(false)
   createdAt DateTime @default(now())
+}
+
+/// A parcel booked with a carrier API (Bring, PostNord or Helthjem) for an order.
+model Shipment {
+  id             String    @id @default(cuid())
+  orderId        String    @unique
+  order          Order     @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  carrier        String
+  serviceCode    String
+  /// BOOKING (request sent) | BOOKED | FAILED | CANCELLED
+  status         String    @default("BOOKED")
+  /// true when booked in the carrier's test mode (no real parcel, no invoice)
+  testMode       Boolean   @default(false)
+  /// Carrier consignment / shipment number
+  shipmentNumber String?
+  /// Parcel number used for tracking
+  trackingNumber String?
+  /// Public tracking page returned by the carrier, when it provides one
+  trackingUrl    String?
+  /// Shipping label (PDF) as returned by the carrier
+  labelPdf       Bytes?
+  /// Label URL returned by the carrier (downloaded on demand when labelPdf is empty)
+  labelUrl       String?
+  weightGrams    Int
+  lengthCm       Int
+  widthCm        Int
+  heightCm       Int
+  /// Sent with the booking so a retried request never creates a second parcel
+  idempotencyKey String
+  /// Last error message from the carrier (shown in the admin)
+  lastError      String?
+  cancelledAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }

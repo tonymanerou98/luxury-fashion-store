@@ -61,7 +61,7 @@ export function ProductDetail({ product }: { product: Product }) {
     {
       id: "levering",
       title: "Levering og retur",
-      body: `Sendes innen 1–2 virkedager med Posten/Bring til hele Norge. Fri frakt til hentested ved kjøp over ${formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}. 30 dagers åpent kjøp.`,
+      body: `Sendes innen 1–2 virkedager til hele fastlands-Norge. Du velger transportør, hentested eller hjemlevering i kassen, og ser den eksakte fraktprisen før du betaler.${FREE_SHIPPING_THRESHOLD_NOK > 0 ? ` Fri frakt til hentested ved kjøp over ${formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.` : ""} 30 dagers åpent kjøp.`,
     },
     {
       id: "pleie",

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { LegalPage, SellerDetails } from "@/components/shop/legal-page";
-import { FREE_SHIPPING_THRESHOLD_NOK, SHIPPING_METHODS } from "@/lib/shipping";
+import { CARRIERS_TEXT, FREE_SHIPPING_THRESHOLD_NOK } from "@/lib/shipping";
 import { formatNOK } from "@/lib/utils";
 
 export const metadata: Metadata = {
@@ -43,12 +43,15 @@ export default function TermsPage() {
       <section>
         <h2>5. Levering</h2>
         <ul className="mt-3">
-          {SHIPPING_METHODS.map((m) => (
-            <li key={m.id}>
-              {m.label} ({m.carrier}): {formatNOK(m.priceNok)}, {m.eta}.
-            </li>
-          ))}
-          <li>Fri frakt til hentested ved kjøp over {formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.</li>
+          <li>
+            Vi sender med {CARRIERS_TEXT}. Hvilke leveringsmåter som er tilgjengelige (hentested, pakkeboks
+            eller hjemlevering) avhenger av adressen din.
+          </li>
+          <li>Fraktprisen beregnes for din adresse og vises i kassen før du betaler. Den inngår i totalprisen.</li>
+          {FREE_SHIPPING_THRESHOLD_NOK > 0 && (
+            <li>Fri frakt til hentested og pakkeboks ved kjøp over {formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.</li>
+          )}
+          <li>Du får sporingsnummer på e-post når pakken er sendt.</li>
           <li>Vi leverer til adresser i Norge. Risikoen for varen går over på deg når du har mottatt den.</li>
         </ul>
       </section>

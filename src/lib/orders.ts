@@ -5,7 +5,8 @@ import { db } from "./db";
 import { PRODUCTS_TAG } from "./products";
 import { toProduct } from "./catalog";
 import type { CheckoutInput } from "./checkout-schema";
-import { SHIPPING_METHODS, shippingPriceNok, type ShippingMethodId } from "./shipping";
+import { SHIPPING_METHODS } from "./shipping";
+import { CARRIER_NAMES, cartWeightGrams, customerShippingOre, verifyQuote } from "./carriers";
 import { sendOrderConfirmation } from "./email";
 
 export { ORDER_STATUSES, PAYMENT_STATUSES, type OrderStatus } from "./order-status";
@@ -85,8 +86,23 @@ export async function createOrder(input: CheckoutInput) {
   for (const [id, qty] of quantities) if (products.get(id)!.stock < qty) throw outOfStock(id);
 
   const subtotalOre = items.reduce((sum, i) => sum + i.unitPriceOre * i.quantity, 0);
-  const method = input.shippingMethod as ShippingMethodId;
-  const shippingOre = shippingPriceNok(method, subtotalOre / 100) * 100;
+
+  // Delivery: the signed quote must match this address and this cart.
+  const quote = verifyQuote(input.shippingQuote);
+  if (!quote) throw new CheckoutError("Fraktprisen er utløpt. Velg leveringsmåte på nytt.");
+  const weightGrams = cartWeightGrams(
+    input.items.map((line) => ({ quantity: line.quantity, product: rows.find((r) => r.id === line.productId)! })),
+  );
+  if (quote.postalCode !== input.postalCode || quote.weightGrams !== weightGrams) {
+    throw new CheckoutError("Adressen eller handlekurven er endret. Velg leveringsmåte på nytt.");
+  }
+  let pickupPoint: { id: string; name: string; address: string } | null = null;
+  if (quote.pickupPoints.length > 0) {
+    pickupPoint = quote.pickupPoints.find((p) => p.id === input.pickupPointId) ?? null;
+    if (!pickupPoint) throw new CheckoutError("Velg et hentested for pakken.");
+  }
+  const shippingOre = customerShippingOre(quote, subtotalOre);
+  const carrierName = CARRIER_NAMES[quote.carrier];
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
@@ -110,7 +126,14 @@ export async function createOrder(input: CheckoutInput) {
             addressLine2: input.addressLine2 || null,
             postalCode: input.postalCode,
             city: input.city,
-            shippingMethod: method,
+            shippingMethod: quote.id,
+            shippingCarrier: quote.carrier,
+            shippingServiceCode: quote.serviceCode,
+            shippingServiceName: quote.carrier === "fixed" ? quote.name : `${carrierName} – ${quote.name}`,
+            shippingCostOre: quote.carrierPriceOre,
+            pickupPointId: pickupPoint?.id ?? null,
+            pickupPointName: pickupPoint?.name ?? null,
+            pickupPointAddress: pickupPoint?.address ?? null,
             subtotalOre,
             shippingOre,
             totalOre: subtotalOre + shippingOre,
@@ -132,9 +155,11 @@ export async function createOrder(input: CheckoutInput) {
   throw new Error("Kunne ikke generere ordrenummer.");
 }
 
-export function shippingLabel(id: string) {
-  const m = SHIPPING_METHODS.find((s) => s.id === id);
-  return m ? `${m.label} (${m.carrier})` : id;
+/** Customer-facing name of an order's delivery method (also for orders from before carrier integration). */
+export function shippingLabel(order: { shippingMethod: string; shippingServiceName?: string | null }) {
+  if (order.shippingServiceName) return order.shippingServiceName;
+  const m = SHIPPING_METHODS.find((s) => s.id === order.shippingMethod);
+  return m ? `${m.label} (${m.carrier})` : order.shippingMethod;
 }
 
 /** Puts reserved quantities back in stock (idempotent). */

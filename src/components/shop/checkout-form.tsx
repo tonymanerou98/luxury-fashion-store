@@ -6,7 +6,7 @@ import { AlertCircle, CreditCard, Loader2, Lock, Smartphone } from "lucide-react
 import { useState } from "react";
 import { cartSubtotal, useCart } from "@/store/cart";
 import { useHydrated } from "@/hooks/use-hydrated";
-import { SHIPPING_METHODS, shippingPriceNok, type ShippingMethodId } from "@/lib/shipping";
+import { DeliveryOptions, useShippingOptions } from "@/components/shop/delivery-options";
 import { ProductImage } from "@/components/ui/product-image";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { cn, formatNOK } from "@/lib/utils";
@@ -42,14 +42,24 @@ function Field({
 export function CheckoutForm({ availability, cancelled }: Props) {
   const hydrated = useHydrated();
   const items = useCart((s) => s.items);
-  const [shipping, setShipping] = useState<ShippingMethodId>("posten-pakke");
+  const [address, setAddress] = useState({ addressLine1: "", postalCode: "", city: "" });
+  const [chosenOptionId, setOptionId] = useState<string | null>(null);
+  const [chosenPointId, setPickupPointId] = useState<string | null>(null);
+  const shipping = useShippingOptions(address, items);
+  // Keep the customer's choice while it is still offered; otherwise the first
+  // option (cheapest pickup) and the nearest pickup point are preselected.
+  const selectedOption =
+    shipping.options.find((o) => o.id === chosenOptionId) ?? shipping.options[0] ?? null;
+  const optionId = selectedOption?.id ?? null;
+  const points = selectedOption?.pickupPoints ?? [];
+  const pickupPointId = points.find((p) => p.id === chosenPointId)?.id ?? points[0]?.id ?? null;
   const [provider, setProvider] = useState<Provider>(availability.vipps || !availability.stripe ? "vipps" : "stripe");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(cancelled ? "Betalingen ble avbrutt. Du kan prøve igjen." : null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
   const subtotal = cartSubtotal(items);
-  const shippingCost = shippingPriceNok(shipping, subtotal);
+  const shippingCost = selectedOption ? selectedOption.priceOre / 100 : 0;
   const total = subtotal + shippingCost;
   const anyProviderReady = availability.stripe || availability.vipps;
 
@@ -66,9 +76,17 @@ export function CheckoutForm({ availability, cancelled }: Props) {
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setSubmitting(true);
     setError(null);
     setFieldErrors({});
+    if (!selectedOption) {
+      setError("Velg leveringsmåte før du går videre.");
+      return;
+    }
+    if (selectedOption.pickupPoints?.length && !pickupPointId) {
+      setError("Velg et hentested for pakken.");
+      return;
+    }
+    setSubmitting(true);
     const form = new FormData(e.currentTarget);
     const payload = {
       customerName: form.get("customerName"),
@@ -80,7 +98,8 @@ export function CheckoutForm({ availability, cancelled }: Props) {
       city: form.get("city"),
       notes: form.get("notes"),
       acceptTerms: form.get("acceptTerms") === "on",
-      shippingMethod: shipping,
+      shippingQuote: selectedOption.quote,
+      pickupPointId: pickupPointId ?? undefined,
       paymentProvider: provider,
       items: items.map((i) => ({ productId: i.productId, size: i.size, color: i.color, quantity: i.quantity })),
     };
@@ -100,6 +119,8 @@ export function CheckoutForm({ availability, cancelled }: Props) {
         setError(data.error ?? "Noe gikk galt. Prøv igjen.");
         setFieldErrors(data.fieldErrors ?? {});
         setSubmitting(false);
+        // An expired or outdated price: fetch fresh options from the carriers.
+        if (res.status === 409 || data.fieldErrors?.shippingQuote) shipping.refresh();
         return;
       }
       // The cart is cleared on the order page once the order is confirmed,
@@ -141,7 +162,16 @@ export function CheckoutForm({ availability, cancelled }: Props) {
         <section>
           <h2 className="heading-serif text-3xl">2. Leveringsadresse</h2>
           <div className="mt-6 grid gap-5 sm:grid-cols-3">
-            <Field label="Adresse" name="addressLine1" autoComplete="address-line1" required error={fieldErrors.addressLine1} className="sm:col-span-3" />
+            <Field
+              label="Adresse"
+              name="addressLine1"
+              autoComplete="address-line1"
+              required
+              value={address.addressLine1}
+              onChange={(e) => setAddress((a) => ({ ...a, addressLine1: e.target.value }))}
+              error={fieldErrors.addressLine1}
+              className="sm:col-span-3"
+            />
             <Field label="Leilighet, c/o (valgfritt)" name="addressLine2" autoComplete="address-line2" className="sm:col-span-3" />
             <Field
               label="Postnummer"
@@ -151,48 +181,34 @@ export function CheckoutForm({ availability, cancelled }: Props) {
               maxLength={4}
               pattern="\d{4}"
               required
+              value={address.postalCode}
+              onChange={(e) => setAddress((a) => ({ ...a, postalCode: e.target.value.replace(/\D/g, "").slice(0, 4) }))}
               error={fieldErrors.postalCode}
             />
-            <Field label="Poststed" name="city" autoComplete="address-level2" required error={fieldErrors.city} className="sm:col-span-2" />
+            <Field
+              label="Poststed"
+              name="city"
+              autoComplete="address-level2"
+              required
+              value={address.city}
+              onChange={(e) => setAddress((a) => ({ ...a, city: e.target.value }))}
+              error={fieldErrors.city}
+              className="sm:col-span-2"
+            />
             <p className="text-xs text-muted sm:col-span-3">Vi leverer foreløpig kun til adresser i Norge.</p>
           </div>
         </section>
 
         <section>
           <h2 className="heading-serif text-3xl">3. Levering</h2>
-          <div className="mt-6 space-y-3" role="radiogroup" aria-label="Leveringsmåte">
-            {SHIPPING_METHODS.map((m) => {
-              const price = shippingPriceNok(m.id, subtotal);
-              const selected = shipping === m.id;
-              return (
-                <label
-                  key={m.id}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-4 border p-5 transition-colors duration-300",
-                    selected ? "border-ink bg-cream" : "border-line hover:border-stone",
-                  )}
-                >
-                  <input
-                    type="radio"
-                    name="shippingMethod"
-                    value={m.id}
-                    checked={selected}
-                    onChange={() => setShipping(m.id)}
-                    className="mt-1 accent-ink"
-                  />
-                  <span className="flex-1">
-                    <span className="flex justify-between gap-4 text-sm">
-                      <span className="font-medium">{m.label}</span>
-                      <span>{price === 0 ? <span className="text-gold">Gratis</span> : formatNOK(price)}</span>
-                    </span>
-                    <span className="mt-1 block text-xs text-muted">
-                      {m.carrier} · {m.eta} — {m.description}
-                    </span>
-                  </span>
-                </label>
-              );
-            })}
-          </div>
+          <DeliveryOptions
+            state={shipping}
+            selectedId={optionId}
+            onSelect={setOptionId}
+            pickupPointId={pickupPointId}
+            onSelectPickupPoint={setPickupPointId}
+            error={fieldErrors.shippingQuote ?? fieldErrors.pickupPointId}
+          />
         </section>
 
         <section>
@@ -286,8 +302,23 @@ export function CheckoutForm({ availability, cancelled }: Props) {
               <dd>{formatNOK(subtotal)}</dd>
             </div>
             <div className="flex justify-between">
-              <dt className="text-stone">Frakt</dt>
-              <dd>{shippingCost === 0 ? "Gratis" : formatNOK(shippingCost)}</dd>
+              <dt className="text-stone">
+                Frakt
+                {selectedOption && (
+                  <span className="block text-xs text-muted">
+                    {selectedOption.carrierName} – {selectedOption.name}
+                  </span>
+                )}
+              </dt>
+              <dd>
+                {!selectedOption ? (
+                  <span className="text-xs text-muted">Velg levering</span>
+                ) : shippingCost === 0 ? (
+                  "Gratis"
+                ) : (
+                  formatNOK(shippingCost)
+                )}
+              </dd>
             </div>
             <div className="flex items-baseline justify-between border-t border-line pt-4">
               <dt>Totalt</dt>
@@ -310,7 +341,7 @@ export function CheckoutForm({ availability, cancelled }: Props) {
             )}
           </AnimatePresence>
 
-          <Button type="submit" size="lg" disabled={submitting} className="mt-8 w-full">
+          <Button type="submit" size="lg" disabled={submitting || !selectedOption} className="mt-8 w-full">
             {submitting ? (
               <>
                 <Loader2 className="size-4 animate-spin" /> Behandler …

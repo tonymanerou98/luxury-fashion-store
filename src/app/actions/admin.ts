@@ -8,12 +8,10 @@ import { PRODUCTS_TAG } from "@/lib/products";
 import { db } from "@/lib/db";
 import { ALL_SIZES, CATEGORIES, CONDITIONS, GENDERS, LISTING_TYPES } from "@/lib/catalog";
 import { releaseReservation } from "@/lib/orders";
-import { sendShippedEmail } from "@/lib/email";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/order-status";
 import { slugify } from "@/lib/utils";
-import { isStripeConfigured, isVippsConfigured } from "@/lib/config";
-import { cancelVippsPayment, captureVippsPayment, refundVippsPayment } from "@/lib/payments/vipps";
-import { expireStripeSession, refundStripeSession } from "@/lib/payments/stripe";
+import { cancelOrRefundPayment, PaymentOpError } from "@/lib/payment-ops";
+import { bookOrderShipment, cancelOrderShipment, shipOrder } from "@/lib/fulfilment";
 
 export interface FormState {
   error?: string;
@@ -54,6 +52,7 @@ const productSchema = z.object({
   conditionNote: z.string().trim().max(500, "Maks 500 tegn"),
   featured: z.boolean(),
   active: z.boolean(),
+  weightGrams: z.union([z.literal(""), z.coerce.number().int().min(10, "Minst 10 g").max(30_000, "Maks 30 kg")]),
 });
 
 function parseProduct(formData: FormData) {
@@ -74,6 +73,7 @@ function parseProduct(formData: FormData) {
     conditionNote: formData.get("conditionNote") ?? "",
     featured: formData.get("featured") === "on",
     active: formData.get("active") === "on",
+    weightGrams: formData.get("weightGrams") ?? "",
   });
 }
 
@@ -124,6 +124,7 @@ export async function saveProduct(productId: string | null, _prev: FormState, fo
     conditionNote: p.listingType === "brukt" ? p.conditionNote || null : null,
     featured: p.featured,
     active: p.active,
+    weightGrams: p.weightGrams === "" ? null : p.weightGrams,
   };
 
   if (productId) await db.product.update({ where: { id: productId }, data });
@@ -159,52 +160,80 @@ export async function updateOrder(orderId: string, _prev: FormState, formData: F
     return { error: "Kansellerte eller refunderte ordrer kan ikke gjenåpnes. Be kunden bestille på nytt." };
   }
 
+  // Shipping: capture the payment first, then notify the customer.
+  if (status === "SHIPPED" && order.status !== "SHIPPED") {
+    const result = await shipOrder(orderId, trackingNumber);
+    revalidatePath("/admin", "layout");
+    return result.ok ? { success: result.message } : { error: result.error };
+  }
+
   let paymentStatus = order.paymentStatus;
-  try {
-    const vipps = order.paymentProvider === "vipps" && order.paymentReference && isVippsConfigured();
-    const stripe = order.paymentProvider === "stripe" && order.paymentReference && isStripeConfigured();
-
-    // Vipps: capture when the goods are shipped (required by Norwegian law).
-    if (vipps && status === "SHIPPED" && order.paymentStatus === "AUTHORIZED") {
-      await captureVippsPayment(order.paymentReference!, order.totalOre);
-      paymentStatus = "CAPTURED";
+  let refundedAt = order.refundedAt;
+  if ((status === "CANCELLED" || status === "REFUNDED") && status !== order.status) {
+    if (status === "CANCELLED" && order.paymentStatus === "CAPTURED") {
+      return { error: "Ordren er allerede belastet. Velg «Refundert» for å tilbakebetale kunden." };
     }
-    if (status === "CANCELLED" && order.status !== "CANCELLED") {
-      if (vipps && order.paymentStatus === "AUTHORIZED") {
-        await cancelVippsPayment(order.paymentReference!);
-        paymentStatus = "FAILED";
-      } else if (stripe && order.paymentStatus === "AWAITING") {
-        await expireStripeSession(order.paymentReference!);
-        paymentStatus = "FAILED";
-      } else if (order.paymentStatus === "CAPTURED") {
-        return { error: "Ordren er allerede belastet. Velg «Refundert» for å tilbakebetale kunden." };
-      }
+    if (status === "REFUNDED" && !["AUTHORIZED", "CAPTURED"].includes(order.paymentStatus)) {
+      return { error: "Ordren har ingen betaling å refundere. Velg «Kansellert»." };
+    }
+    try {
+      paymentStatus = await cancelOrRefundPayment(order);
+    } catch (error) {
+      console.error("[admin] payment operation", error);
+      return {
+        error: error instanceof PaymentOpError ? error.message : "Betalingsoperasjonen feilet. Se serverloggen for detaljer.",
+      };
+    }
+    if (paymentStatus === "REFUNDED" || paymentStatus === "VOIDED") refundedAt = new Date();
+    // Goods that never left the shop go back in stock. Returned goods are
+    // restocked by editing the product once they have been inspected.
+    if (!["SHIPPED", "DELIVERED"].includes(order.status)) {
       await releaseReservation(orderId);
       updateTag(PRODUCTS_TAG);
     }
-    if (status === "REFUNDED" && order.status !== "REFUNDED") {
-      if (order.paymentStatus !== "CAPTURED") return { error: "Bare belastede ordrer kan refunderes." };
-      if (vipps) await refundVippsPayment(order.paymentReference!, order.totalOre);
-      else if (stripe) await refundStripeSession(order.paymentReference!);
-      else return { error: "Betalingsleverandøren er ikke konfigurert – refunder manuelt." };
-      await releaseReservation(orderId);
-      updateTag(PRODUCTS_TAG);
-    }
-  } catch (error) {
-    console.error("[admin] payment operation", error);
-    return { error: "Betalingsoperasjonen feilet. Se serverloggen for detaljer." };
   }
 
-  const updated = await db.order.update({ where: { id: orderId }, data: { status, trackingNumber, paymentStatus } });
-
-  let emailNote = "";
-  if (status === "SHIPPED" && !order.shippedEmailSentAt) {
-    const sent = await sendShippedEmail(updated).catch(() => false);
-    if (sent) await db.order.update({ where: { id: orderId }, data: { shippedEmailSentAt: new Date() } });
-    emailNote = sent ? " Kunden har fått e-post om forsendelsen." : " (E-post er ikke konfigurert – kunden ble ikke varslet.)";
-  }
+  await db.order.update({ where: { id: orderId }, data: { status, trackingNumber, paymentStatus, refundedAt } });
   revalidatePath("/admin", "layout");
-  return { success: `Ordren er oppdatert.${emailNote}` };
+  const moneyNote =
+    paymentStatus === "REFUNDED" && order.paymentStatus !== "REFUNDED"
+      ? " Beløpet er refundert til kunden."
+      : paymentStatus === "VOIDED" && order.paymentStatus !== "VOIDED"
+        ? " Reservasjonen er frigitt – kunden er ikke belastet."
+        : "";
+  return { success: `Ordren er oppdatert.${moneyNote}` };
+}
+
+const parcelSchema = z.object({
+  weightGrams: z.coerce.number().int().min(50, "Minst 50 g").max(35_000, "Maks 35 kg"),
+  lengthCm: z.coerce.number().int().min(1).max(200),
+  widthCm: z.coerce.number().int().min(1).max(200),
+  heightCm: z.coerce.number().int().min(1).max(200),
+});
+
+export async function bookShipmentAction(orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
+  await requireAdmin();
+  const parsed = parcelSchema.safeParse(Object.fromEntries(formData));
+  if (!parsed.success) return { error: "Kontroller vekt og mål på pakken." };
+  const result = await bookOrderShipment(orderId, parsed.data);
+  revalidatePath(`/admin/ordrer/${orderId}`);
+  return result.ok ? { success: result.message } : { error: result.error };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes the previous state
+export async function cancelShipmentAction(orderId: string, _prev: FormState): Promise<FormState> {
+  await requireAdmin();
+  const result = await cancelOrderShipment(orderId);
+  revalidatePath(`/admin/ordrer/${orderId}`);
+  return result.ok ? { success: result.message } : { error: result.error };
+}
+
+// eslint-disable-next-line @typescript-eslint/no-unused-vars -- useActionState passes the previous state
+export async function shipOrderAction(orderId: string, _prev: FormState): Promise<FormState> {
+  await requireAdmin();
+  const result = await shipOrder(orderId);
+  revalidatePath("/admin", "layout");
+  return result.ok ? { success: result.message } : { error: result.error };
 }
 
 export async function toggleMessageHandled(id: string) {
