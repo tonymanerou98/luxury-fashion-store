@@ -5,7 +5,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, Plus } from "lucide-react";
 import { useState } from "react";
 import type { Product } from "@/lib/catalog";
-import { categoryLabel } from "@/lib/catalog";
+import { categoryLabel, conditionInfo } from "@/lib/catalog";
+import { ConditionBadge } from "./condition";
 import { ProductImage } from "@/components/ui/product-image";
 import { Price } from "@/components/ui/price";
 import { useCart } from "@/store/cart";
@@ -39,6 +40,8 @@ export function ProductCard({ product, priority = false }: { product: Product; p
       price: product.price,
       size,
       color: color?.name ?? "",
+      maxQuantity: product.stock,
+      conditionLabel: conditionInfo(product.condition)?.label ?? null,
     });
     setAdded(size);
     setTimeout(() => setAdded(null), 1600);
@@ -85,7 +88,8 @@ export function ProductCard({ product, priority = false }: { product: Product; p
               −{discount} %
             </span>
           )}
-          {!soldOut && product.stock > 0 && product.stock <= 5 && (
+          {product.listingType === "brukt" && <ConditionBadge condition={product.condition} />}
+          {!soldOut && product.listingType !== "brukt" && product.stock > 0 && product.stock <= 5 && (
             <span className="bg-paper px-2.5 py-1 text-[10px] tracking-[0.18em] uppercase">Få igjen</span>
           )}
         </div>

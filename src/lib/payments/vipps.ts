@@ -75,6 +75,7 @@ export function vippsReference(orderNumber: string) {
 
 export async function createVippsPayment(input: {
   orderId: string;
+  accessToken: string;
   reference: string;
   amountOre: number;
   phone: string;
@@ -90,7 +91,7 @@ export async function createVippsPayment(input: {
       customer: phone ? { phoneNumber: phone.length === 8 ? `47${phone}` : phone } : undefined,
       reference: input.reference,
       userFlow: "WEB_REDIRECT",
-      returnUrl: `${siteUrl()}/ordre/${input.orderId}?betaling=vipps`,
+      returnUrl: `${siteUrl()}/ordre/${input.orderId}?t=${input.accessToken}`,
       paymentDescription: input.description.slice(0, 100),
     }),
   })) as { redirectUrl: string; reference: string };

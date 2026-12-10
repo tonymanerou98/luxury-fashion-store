@@ -4,7 +4,8 @@ import { AnimatePresence, motion } from "motion/react";
 import { Check, ChevronDown, RotateCcw, ShieldCheck, Truck } from "lucide-react";
 import { useState } from "react";
 import type { Product } from "@/lib/catalog";
-import { categoryLabel, genderLabel } from "@/lib/catalog";
+import { categoryLabel, conditionInfo, genderLabel } from "@/lib/catalog";
+import { ConditionScale } from "./condition";
 import { ProductImage } from "@/components/ui/product-image";
 import { Price } from "@/components/ui/price";
 import { Button } from "@/components/ui/button";
@@ -24,6 +25,7 @@ export function ProductDetail({ product }: { product: Product }) {
   const addItem = useCart((s) => s.addItem);
 
   const soldOut = product.stock <= 0;
+  const maxQuantity = Math.max(1, Math.min(10, product.stock));
   const color = product.colors[colorIndex];
 
   function selectColor(i: number) {
@@ -45,6 +47,8 @@ export function ProductDetail({ product }: { product: Product }) {
         price: product.price,
         size,
         color: color?.name ?? "",
+        maxQuantity: product.stock,
+        conditionLabel: conditionInfo(product.condition)?.label ?? null,
       },
       quantity,
     );
@@ -117,11 +121,18 @@ export function ProductDetail({ product }: { product: Product }) {
       <div className="lg:col-span-5">
         <div className="lg:sticky lg:top-28">
           <p className="eyebrow text-gold">
+            {product.listingType === "brukt" ? "Gjenbruk · " : ""}
             {genderLabel(product.gender)} · {categoryLabel(product.category)}
           </p>
           <h1 className="heading-serif mt-4 text-4xl sm:text-5xl">{product.name}</h1>
           <Price price={product.price} compareAtPrice={product.compareAtPrice} className="mt-5 text-xl" />
           <p className="mt-1 text-xs text-muted">Inkl. mva.</p>
+
+          {product.listingType === "brukt" && (
+            <div className="mt-8">
+              <ConditionScale condition={product.condition} note={product.conditionNote} />
+            </div>
+          )}
 
           <div className="mt-10">
             <p className="text-xs tracking-[0.18em] uppercase">
@@ -188,7 +199,9 @@ export function ProductDetail({ product }: { product: Product }) {
           </div>
 
           <div className="mt-8 flex gap-3">
-            <QuantityStepper value={quantity} onChange={(q) => setQuantity(Math.max(1, q))} />
+            {maxQuantity > 1 && (
+              <QuantityStepper value={quantity} max={maxQuantity} onChange={(q) => setQuantity(Math.max(1, q))} />
+            )}
             <Button onClick={addToCart} disabled={soldOut} className="flex-1" size="md">
               {soldOut ? (
                 "Utsolgt"
@@ -201,7 +214,12 @@ export function ProductDetail({ product }: { product: Product }) {
               )}
             </Button>
           </div>
-          {!soldOut && product.stock <= 5 && (
+          {!soldOut && product.stock === 1 && (
+            <p className="mt-3 text-xs text-gold">
+              {product.listingType === "brukt" ? "Unikt plagg – kun ett eksemplar" : "Kun 1 igjen på lager"}
+            </p>
+          )}
+          {!soldOut && product.stock > 1 && product.stock <= 5 && (
             <p className="mt-3 text-xs text-gold">Kun {product.stock} igjen på lager</p>
           )}
 

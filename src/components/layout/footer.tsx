@@ -4,12 +4,14 @@ import { PaymentBadges } from "@/components/ui/payment-badges";
 import { NewsletterForm } from "./newsletter-form";
 import { CurrentYear } from "./current-year";
 import { MAIN_NAV } from "@/lib/navigation";
+import { COMPANY } from "@/lib/company";
 
 const SERVICE_LINKS = [
   { href: "/kontakt", label: "Kontakt oss" },
   { href: "/handlekurv", label: "Handlekurv" },
   { href: "/kontakt#levering", label: "Levering og retur" },
-  { href: "/kontakt#vilkar", label: "Kjøpsvilkår" },
+  { href: "/vilkar", label: "Kjøpsvilkår" },
+  { href: "/personvern", label: "Personvern" },
 ];
 
 export function Footer() {
@@ -60,7 +62,9 @@ export function Footer() {
       <div className="border-t border-paper/10">
         <div className="container-luxe flex flex-col gap-3 py-6 text-xs text-paper/50 sm:flex-row sm:items-center sm:justify-between">
           <p>© <CurrentYear /> LUXURY FASHION. Alle rettigheter forbeholdt.</p>
-          <p>Alle priser er oppgitt i NOK inkl. 25 % mva.</p>
+          <p>
+            {COMPANY.orgNumber ? `Org.nr. ${COMPANY.orgNumber} · ` : ""}Alle priser er oppgitt i NOK inkl. 25 % mva.
+          </p>
         </div>
       </div>
     </footer>

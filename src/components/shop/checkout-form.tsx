@@ -247,7 +247,7 @@ export function CheckoutForm({ availability, cancelled }: Props) {
             <input type="checkbox" name="acceptTerms" className="mt-1 accent-ink" />
             <span>
               Jeg har lest og godtar{" "}
-              <Link href="/kontakt#vilkar" className="underline underline-offset-4 hover:text-gold" target="_blank">
+              <Link href="/vilkar" className="underline underline-offset-4 hover:text-gold" target="_blank">
                 kjøpsvilkårene
               </Link>{" "}
               og angreretten.
@@ -271,7 +271,10 @@ export function CheckoutForm({ availability, cancelled }: Props) {
                 </div>
                 <div className="flex-1 text-sm">
                   <p>{i.name}</p>
-                  <p className="text-xs text-muted">{i.color} · Str. {i.size}</p>
+                  <p className="text-xs text-muted">
+                    {i.color} · Str. {i.size}
+                    {i.conditionLabel ? ` · Brukt, ${i.conditionLabel.toLowerCase()}` : ""}
+                  </p>
                 </div>
                 <p className="text-sm">{formatNOK(i.price * i.quantity)}</p>
               </li>

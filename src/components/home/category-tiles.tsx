@@ -6,7 +6,7 @@ import { CATEGORIES } from "@/lib/catalog";
 
 export function CategoryTiles() {
   return (
-    <section id="kategorier" className="container-luxe scroll-mt-24 py-24 sm:py-32">
+    <section id="kategorier" className="container-luxe scroll-mt-24 py-24 lg:scroll-mt-36 sm:py-32">
       <Reveal className="mb-14 flex flex-col items-start justify-between gap-6 sm:flex-row sm:items-end">
         <div>
           <p className="eyebrow text-gold">Kategorier</p>

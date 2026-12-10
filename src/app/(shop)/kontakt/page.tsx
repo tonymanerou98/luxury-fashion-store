@@ -4,18 +4,22 @@ import { ContactForm } from "@/components/shop/contact-form";
 import { Reveal } from "@/components/ui/reveal";
 import { FREE_SHIPPING_THRESHOLD_NOK, SHIPPING_METHODS } from "@/lib/shipping";
 import { formatNOK } from "@/lib/utils";
+import { COMPANY } from "@/lib/company";
+import Link from "next/link";
 
 export const metadata: Metadata = {
   title: "Kontakt oss",
   description: "Kontakt kundeservice hos LUXURY FASHION. Spørsmål om ordre, levering, retur eller størrelser.",
 };
 
-// TODO before launch: replace with the company's real contact details and org.nr.
+// Contact details come from NEXT_PUBLIC_COMPANY_* environment variables (src/lib/company.ts).
 const CONTACT = [
-  { icon: Mail, label: "E-post", value: "kundeservice@luxuryfashion.no", href: "mailto:kundeservice@luxuryfashion.no" },
-  { icon: Phone, label: "Telefon", value: "+47 00 00 00 00", href: "tel:+4700000000" },
-  { icon: MapPin, label: "Showroom", value: "Oslo, Norge" },
-  { icon: Clock, label: "Åpningstider", value: "Man–fre 09–17" },
+  { icon: Mail, label: "E-post", value: COMPANY.email, href: `mailto:${COMPANY.email}` },
+  ...(COMPANY.phone
+    ? [{ icon: Phone, label: "Telefon", value: COMPANY.phone, href: `tel:${COMPANY.phone.replace(/\s/g, "")}` }]
+    : []),
+  { icon: MapPin, label: "Adresse", value: COMPANY.address || "Oslo, Norge" },
+  { icon: Clock, label: "Åpningstider", value: COMPANY.openingHours },
 ];
 
 export default function ContactPage() {
@@ -61,7 +65,7 @@ export default function ContactPage() {
       <div className="border-t border-line bg-cream">
         <div className="container-luxe grid gap-16 py-20 lg:grid-cols-2">
           <Reveal>
-            <section id="levering" className="scroll-mt-28">
+            <section id="levering" className="scroll-mt-28 lg:scroll-mt-36">
               <h2 className="heading-serif text-4xl">Levering og retur</h2>
               <ul className="mt-6 space-y-4 text-sm leading-relaxed text-stone">
                 {SHIPPING_METHODS.map((m) => (
@@ -70,21 +74,27 @@ export default function ContactPage() {
                   </li>
                 ))}
                 <li>Fri frakt til hentested ved kjøp over {formatNOK(FREE_SHIPPING_THRESHOLD_NOK)}.</li>
-                <li>Vi leverer til hele Norge, inkludert Svalbard (lengre leveringstid).</li>
-                <li>30 dagers åpent kjøp. Plaggene må være ubrukte og med merkelapper.</li>
+                <li>Vi leverer til hele fastlands-Norge (ikke Svalbard og Jan Mayen, som har egne avgiftsregler).</li>
+                <li>14 dagers angrerett, og 30 dagers åpent kjøp for ubrukte plagg med merkelapper.</li>
               </ul>
             </section>
           </Reveal>
           <Reveal delay={0.1}>
-            <section id="vilkar" className="scroll-mt-28">
+            <section id="vilkar" className="scroll-mt-28 lg:scroll-mt-36">
               <h2 className="heading-serif text-4xl">Kjøpsvilkår i korte trekk</h2>
               <ul className="mt-6 space-y-4 text-sm leading-relaxed text-stone">
                 <li>Alle priser er i norske kroner (NOK) og inkluderer 25 % merverdiavgift.</li>
                 <li>Du har 14 dagers angrerett etter angrerettloven, fra du mottar varene.</li>
+                <li>Brukte plagg selges med oppgitt stand; angrerett og reklamasjonsrett gjelder også for dem.</li>
                 <li>Reklamasjon gjelder etter forbrukerkjøpsloven (inntil 2 år, 5 år for varer ment å vare vesentlig lenger).</li>
                 <li>Vipps-betalinger reserveres ved kjøp og trekkes først når ordren sendes.</li>
                 <li>Personopplysninger behandles i tråd med GDPR og brukes kun for å levere bestillingen din.</li>
               </ul>
+              <p className="mt-6 text-sm">
+                <Link href="/vilkar" className="underline underline-offset-4 hover:text-gold">Les de fullstendige kjøpsvilkårene</Link>
+                {" · "}
+                <Link href="/personvern" className="underline underline-offset-4 hover:text-gold">Personvernerklæring</Link>
+              </p>
             </section>
           </Reveal>
         </div>

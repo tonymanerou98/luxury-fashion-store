@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { ChevronDown, Loader2, SlidersHorizontal, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useState, useTransition } from "react";
-import { ALL_SIZES, CATEGORIES, SORT_OPTIONS, type ProductColor } from "@/lib/catalog";
+import { ALL_SIZES, CATEGORIES, CONDITIONS, LISTING_TYPES, SORT_OPTIONS, type ProductColor } from "@/lib/catalog";
 import { PRICE_RANGES } from "@/lib/filters";
 import { cn } from "@/lib/utils";
 
@@ -13,9 +13,19 @@ interface Props {
   colors: ProductColor[];
   /** Which extra dimension can be filtered on this page. */
   facet?: "category" | "gender" | "both";
+  /** Offer the "Ny / Brukt" choice. */
+  showListingType?: boolean;
+  /** Always offer the condition filter (second-hand page). */
+  alwaysShowConditions?: boolean;
 }
 
-export function FilterBar({ resultCount, colors, facet = "both" }: Props) {
+export function FilterBar({
+  resultCount,
+  colors,
+  facet = "both",
+  showListingType = true,
+  alwaysShowConditions = false,
+}: Props) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -46,7 +56,13 @@ export function FilterBar({ resultCount, colors, facet = "both" }: Props) {
     update((p) => (p.get(key) === value || !value ? p.delete(key) : p.set(key, value)));
   }
 
+  const showConditions = alwaysShowConditions || get("tilstand") === "brukt";
+
   const active: { key: string; value: string; label: string }[] = [
+    ...(get("tilstand")
+      ? [{ key: "tilstand", value: get("tilstand"), label: LISTING_TYPES.find((t) => t.slug === get("tilstand"))?.plural ?? "" }]
+      : []),
+    ...getList("stand").map((v) => ({ key: "stand", value: v, label: CONDITIONS.find((c) => c.slug === v)?.label ?? v })),
     ...getList("str").map((v) => ({ key: "str", value: v, label: `Str. ${v}` })),
     ...getList("farge").map((v) => ({ key: "farge", value: v, label: v })),
     ...(get("pris")
@@ -115,6 +131,48 @@ export function FilterBar({ resultCount, colors, facet = "both" }: Props) {
             className="overflow-hidden"
           >
             <div className="grid gap-8 border-t border-line py-8 sm:grid-cols-2 lg:grid-cols-4">
+              {showListingType && (
+                <fieldset>
+                  <legend className="eyebrow mb-4 text-stone">Nytt eller brukt</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {LISTING_TYPES.map((t) => (
+                      <button
+                        key={t.slug}
+                        type="button"
+                        className={chip(get("tilstand") === t.slug)}
+                        aria-pressed={get("tilstand") === t.slug}
+                        onClick={() =>
+                          update((p) => {
+                            if (p.get("tilstand") === t.slug) p.delete("tilstand");
+                            else p.set("tilstand", t.slug);
+                            if (p.get("tilstand") !== "brukt") p.delete("stand");
+                          })
+                        }
+                      >
+                        {t.plural}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
+              {showConditions && (
+                <fieldset>
+                  <legend className="eyebrow mb-4 text-stone">Stand</legend>
+                  <div className="flex flex-wrap gap-2">
+                    {CONDITIONS.map((c) => (
+                      <button
+                        key={c.slug}
+                        type="button"
+                        className={chip(getList("stand").includes(c.slug))}
+                        aria-pressed={getList("stand").includes(c.slug)}
+                        onClick={() => toggle("stand", c.slug)}
+                      >
+                        {c.label}
+                      </button>
+                    ))}
+                  </div>
+                </fieldset>
+              )}
               {(facet === "category" || facet === "both") && (
                 <fieldset>
                   <legend className="eyebrow mb-4 text-stone">Kategori</legend>
@@ -194,7 +252,16 @@ export function FilterBar({ resultCount, colors, facet = "both" }: Props) {
             <button
               key={`${a.key}-${a.value}`}
               type="button"
-              onClick={() => (a.key === "str" || a.key === "farge" ? toggle(a.key, a.value) : setSingle(a.key, ""))}
+              onClick={() =>
+                a.key === "str" || a.key === "farge" || a.key === "stand"
+                  ? toggle(a.key, a.value)
+                  : a.key === "tilstand"
+                    ? update((p) => {
+                        p.delete("tilstand");
+                        p.delete("stand");
+                      })
+                    : setSingle(a.key, "")
+              }
               className="flex items-center gap-1.5 bg-sand px-3 py-1.5 text-xs hover:bg-line"
               aria-label={`Fjern filter ${a.label}`}
             >
@@ -206,7 +273,7 @@ export function FilterBar({ resultCount, colors, facet = "both" }: Props) {
             type="button"
             onClick={() =>
               update((p) => {
-                ["str", "farge", "pris", "kategori", "kjonn"].forEach((k) => p.delete(k));
+                ["str", "farge", "pris", "kategori", "kjonn", "tilstand", "stand"].forEach((k) => p.delete(k));
               })
             }
             className="ml-2 text-xs text-muted underline underline-offset-4 hover:text-ink"

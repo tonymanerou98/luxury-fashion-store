@@ -6,6 +6,7 @@ import { PRODUCTS_TAG } from "./products";
 import { toProduct } from "./catalog";
 import type { CheckoutInput } from "./checkout-schema";
 import { SHIPPING_METHODS, shippingPriceNok, type ShippingMethodId } from "./shipping";
+import { sendOrderConfirmation } from "./email";
 
 export { ORDER_STATUSES, PAYMENT_STATUSES, type OrderStatus } from "./order-status";
 
@@ -15,10 +16,32 @@ function newOrderNumber() {
   return `LF-${crypto.randomInt(100000, 999999)}`;
 }
 
+/** Stock changed: expire cached catalogue pages right away. */
+function stockChanged() {
+  revalidateTag(PRODUCTS_TAG, { expire: 0 });
+}
+
+/** URL of the customer's confirmation page, protected by a secret token. */
+export function orderUrl(order: { id: string; accessToken: string | null }) {
+  return `/ordre/${order.id}?t=${order.accessToken ?? ""}`;
+}
+
+/** Constant-time check of the token in the confirmation-page URL. */
+export function isValidOrderToken(expected: string | null, given: string | undefined) {
+  if (!expected || !given) return false;
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
 /**
  * Creates an order from a validated checkout. Prices, availability and
  * shipping are always recomputed from the database: the client cart is
  * never trusted for amounts.
+ *
+ * Stock is reserved in the same transaction (conditional decrement), so two
+ * customers can never buy the same unique second-hand piece. The
+ * reservation is released if the payment fails or the order is cancelled.
  */
 export async function createOrder(input: CheckoutInput) {
   const productIds = [...new Set(input.items.map((i) => i.productId))];
@@ -43,21 +66,23 @@ export async function createOrder(input: CheckoutInput) {
       image: product.images[colorIndex] ?? product.images[0] ?? "",
       size: line.size,
       color: line.color,
+      condition: product.condition,
       unitPriceOre: product.price * 100,
       quantity: line.quantity,
     };
   });
 
-  for (const [id, qty] of quantities) {
+  const outOfStock = (id: string) => {
     const product = products.get(id)!;
-    if (product.stock < qty) {
-      throw new CheckoutError(
-        product.stock === 0
-          ? `${product.name} er utsolgt.`
+    return new CheckoutError(
+      product.stock <= 0
+        ? `${product.name} er dessverre utsolgt.`
+        : product.listingType === "brukt" && product.stock === 1
+          ? `${product.name} er et unikt plagg – det finnes bare ett eksemplar.`
           : `Kun ${product.stock} igjen av ${product.name}.`,
-      );
-    }
-  }
+    );
+  };
+  for (const [id, qty] of quantities) if (products.get(id)!.stock < qty) throw outOfStock(id);
 
   const subtotalOre = items.reduce((sum, i) => sum + i.unitPriceOre * i.quantity, 0);
   const method = input.shippingMethod as ShippingMethodId;
@@ -65,26 +90,39 @@ export async function createOrder(input: CheckoutInput) {
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      return await db.order.create({
-        data: {
-          number: newOrderNumber(),
-          paymentProvider: input.paymentProvider,
-          customerName: input.customerName,
-          email: input.email.toLowerCase(),
-          phone: input.phone,
-          addressLine1: input.addressLine1,
-          addressLine2: input.addressLine2 || null,
-          postalCode: input.postalCode,
-          city: input.city,
-          shippingMethod: method,
-          subtotalOre,
-          shippingOre,
-          totalOre: subtotalOre + shippingOre,
-          notes: input.notes || null,
-          items: { create: items },
-        },
-        include: { items: true },
+      const order = await db.$transaction(async (tx) => {
+        for (const [id, qty] of quantities) {
+          const reserved = await tx.product.updateMany({
+            where: { id, active: true, stock: { gte: qty } },
+            data: { stock: { decrement: qty } },
+          });
+          if (reserved.count !== 1) throw outOfStock(id);
+        }
+        return tx.order.create({
+          data: {
+            number: newOrderNumber(),
+            accessToken: crypto.randomBytes(24).toString("base64url"),
+            paymentProvider: input.paymentProvider,
+            customerName: input.customerName,
+            email: input.email.toLowerCase(),
+            phone: input.phone,
+            addressLine1: input.addressLine1,
+            addressLine2: input.addressLine2 || null,
+            postalCode: input.postalCode,
+            city: input.city,
+            shippingMethod: method,
+            subtotalOre,
+            shippingOre,
+            totalOre: subtotalOre + shippingOre,
+            notes: input.notes || null,
+            stockDeducted: true,
+            items: { create: items },
+          },
+          include: { items: true },
+        });
       });
+      stockChanged();
+      return order;
     } catch (error) {
       const isDuplicate =
         error instanceof Error && "code" in error && (error as { code: string }).code === "P2002";
@@ -99,6 +137,29 @@ export function shippingLabel(id: string) {
   return m ? `${m.label} (${m.carrier})` : id;
 }
 
+/** Puts reserved quantities back in stock (idempotent). */
+export async function releaseReservation(orderId: string) {
+  const released = await db.$transaction(async (tx) => {
+    const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
+    if (!order?.stockDeducted) return false;
+    const claimed = await tx.order.updateMany({
+      where: { id: orderId, stockDeducted: true },
+      data: { stockDeducted: false },
+    });
+    if (claimed.count !== 1) return false;
+    for (const item of order.items) {
+      if (!item.productId) continue;
+      await tx.product.updateMany({
+        where: { id: item.productId },
+        data: { stock: { increment: item.quantity } },
+      });
+    }
+    return true;
+  });
+  if (released) stockChanged();
+  return released;
+}
+
 /**
  * Marks an order as paid once a provider has confirmed it. Idempotent:
  * webhooks and return-page checks may both call this.
@@ -108,10 +169,12 @@ export async function markOrderPaid(orderId: string, paymentStatus: "AUTHORIZED"
     const order = await tx.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order) return;
 
+    // Orders created before stock reservation existed, or whose reservation
+    // was released (e.g. a late payment after expiry), take stock now.
     if (!order.stockDeducted) {
       for (const item of order.items) {
         if (!item.productId) continue;
-        await tx.product.update({
+        await tx.product.updateMany({
           where: { id: item.productId },
           data: { stock: { decrement: item.quantity } },
         });
@@ -122,18 +185,38 @@ export async function markOrderPaid(orderId: string, paymentStatus: "AUTHORIZED"
       where: { id: orderId },
       data: {
         status: order.status === "PENDING_PAYMENT" ? "PAID" : order.status,
-        paymentStatus:
-          order.paymentStatus === "CAPTURED" ? "CAPTURED" : paymentStatus,
+        paymentStatus: order.paymentStatus === "CAPTURED" ? "CAPTURED" : paymentStatus,
         stockDeducted: true,
       },
     });
   });
-  revalidateTag(PRODUCTS_TAG, "max");
+  stockChanged();
+  await sendConfirmationOnce(orderId, true);
 }
 
+/** Sends the order confirmation e-mail at most once per order. */
+export async function sendConfirmationOnce(orderId: string, paid: boolean) {
+  const claimed = await db.order.updateMany({
+    where: { id: orderId, confirmationSentAt: null },
+    data: { confirmationSentAt: new Date() },
+  });
+  if (claimed.count !== 1) return;
+  const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true } });
+  if (!order) return;
+  try {
+    const sent = await sendOrderConfirmation(order, paid);
+    if (!sent) await db.order.update({ where: { id: orderId }, data: { confirmationSentAt: null } });
+  } catch (error) {
+    console.error("[email] ordrebekreftelse", error);
+    await db.order.update({ where: { id: orderId }, data: { confirmationSentAt: null } });
+  }
+}
+
+/** Payment failed, expired or was aborted: release the reserved stock. */
 export async function markPaymentFailed(orderId: string) {
-  await db.order.updateMany({
+  const updated = await db.order.updateMany({
     where: { id: orderId, status: "PENDING_PAYMENT" },
     data: { paymentStatus: "FAILED" },
   });
+  if (updated.count === 1) await releaseReservation(orderId);
 }

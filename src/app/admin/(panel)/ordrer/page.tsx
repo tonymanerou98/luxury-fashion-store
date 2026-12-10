@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { db } from "@/lib/db";
+import { db, insensitive } from "@/lib/db";
 import { ORDER_STATUSES } from "@/lib/order-status";
 import { OrderStatusBadge, PaymentStatusLabel } from "@/components/admin/status-badge";
 import { cn, formatDate, formatOre } from "@/lib/utils";
@@ -11,7 +11,11 @@ export default async function AdminOrders({ searchParams }: { searchParams: Prom
     where: {
       status: validStatus,
       ...(q
-        ? { OR: [{ number: { contains: q } }, { customerName: { contains: q } }, { email: { contains: q.toLowerCase() } }] }
+        ? { OR: [
+              { number: { contains: q, ...insensitive } },
+              { customerName: { contains: q, ...insensitive } },
+              { email: { contains: q.toLowerCase() } },
+            ] }
         : {}),
     },
     orderBy: { createdAt: "desc" },

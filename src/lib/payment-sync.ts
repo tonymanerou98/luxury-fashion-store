@@ -7,7 +7,8 @@ import { markOrderPaid, markPaymentFailed } from "./orders";
 
 /**
  * Asks the payment provider for the real status of an order's payment.
- * Used on the order confirmation page as a complement to webhooks.
+ * Used on the confirmation page and by the stale-order sweep, as a
+ * complement to webhooks. Never marks anything paid without the provider.
  */
 export async function syncPaymentStatus(orderId: string) {
   const order = await db.order.findUnique({ where: { id: orderId } });
@@ -18,6 +19,8 @@ export async function syncPaymentStatus(orderId: string) {
       const session = await getStripeSessionStatus(order.paymentReference);
       if (session.paid && session.orderId === order.id && session.amountTotal === order.totalOre) {
         await markOrderPaid(order.id, "CAPTURED");
+      } else if (session.expired) {
+        await markPaymentFailed(order.id);
       }
     }
     if (order.paymentProvider === "vipps" && isVippsConfigured()) {
@@ -31,4 +34,23 @@ export async function syncPaymentStatus(orderId: string) {
   } catch (error) {
     console.error("[payment-sync]", error);
   }
+}
+
+/**
+ * Re-checks orders still waiting for payment after 45 minutes, in case a
+ * webhook was missed, so reserved stock is released for abandoned payments.
+ */
+export async function sweepStalePayments(limit = 20) {
+  const stale = await db.order.findMany({
+    where: {
+      status: "PENDING_PAYMENT",
+      paymentStatus: "AWAITING",
+      createdAt: { lt: new Date(Date.now() - 45 * 60_000) },
+    },
+    select: { id: true },
+    orderBy: { createdAt: "asc" },
+    take: limit,
+  });
+  for (const { id } of stale) await syncPaymentStatus(id);
+  return stale.length;
 }

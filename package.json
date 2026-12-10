@@ -13,10 +13,16 @@
     "images:generate": "tsx scripts/generate-images.ts",
     "admin:hash": "tsx scripts/hash-password.ts",
     "setup": "prisma db push && tsx prisma/seed.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "db:sync-schema": "node scripts/sync-postgres-schema.mjs",
+    "db:prod:generate": "prisma generate --schema prisma/schema.postgres.prisma",
+    "db:prod:migrate": "prisma migrate deploy --schema prisma/schema.postgres.prisma",
+    "db:prod:seed": "tsx prisma/seed.ts",
+    "build:prod": "npm run db:prod:generate && npm run db:prod:migrate && next build"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",
+    "@vercel/blob": "^2.9.0",
     "clsx": "^2.1.1",
     "jose": "^6.3.1",
     "lucide-react": "^1.89.0",
@@ -41,5 +47,10 @@
     "tailwindcss": "4.3.3",
     "tsx": "^4.23.15",
     "typescript": "^5"
+  },
+  "overrides": {
+    "zod": "^4.6.7",
+    "deepmerge-ts": "^8.0.2",
+    "effect": "^3.22.6"
   }
 }

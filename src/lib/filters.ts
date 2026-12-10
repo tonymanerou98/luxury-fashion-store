@@ -1,4 +1,13 @@
-import { ALL_SIZES, SORT_OPTIONS, isCategory, isGender, type SortValue } from "./catalog";
+import {
+  ALL_SIZES,
+  SORT_OPTIONS,
+  isCategory,
+  isCondition,
+  isGender,
+  isListingType,
+  type ConditionSlug,
+  type SortValue,
+} from "./catalog";
 import type { ProductFilters } from "./products";
 
 export type SearchParams = Record<string, string | string[] | undefined>;
@@ -24,6 +33,7 @@ export function parseFilters(params: SearchParams): ProductFilters {
   const price = PRICE_RANGES.find((p) => p.value === first(params.pris));
   const category = first(params.kategori);
   const gender = first(params.kjonn);
+  const listingType = first(params.tilstand);
   return {
     query: first(params.q)?.slice(0, 60) || undefined,
     sizes: list(params.str).filter((s) => (ALL_SIZES as readonly string[]).includes(s)),
@@ -33,5 +43,7 @@ export function parseFilters(params: SearchParams): ProductFilters {
     sort: SORT_OPTIONS.some((o) => o.value === sort) ? (sort as SortValue) : undefined,
     category: category && isCategory(category) ? category : undefined,
     gender: gender && (gender === "herre" || gender === "dame") && isGender(gender) ? gender : undefined,
+    listingType: listingType && isListingType(listingType) ? listingType : undefined,
+    conditions: list(params.stand).filter(isCondition) as ConditionSlug[],
   };
 }

@@ -57,7 +57,7 @@ function HeaderBar({ pathname }: { pathname: string }) {
           transparent
             ? "border-b border-transparent bg-transparent text-paper"
             : "border-b border-line bg-paper/95 text-ink backdrop-blur-md",
-          isHome && "-mb-[76px] sm:-mb-[84px]",
+          isHome && "-mb-[77px] sm:-mb-[85px] lg:-mb-[130px]",
         )}
       >
         <div className="container-luxe grid h-[76px] grid-cols-[1fr_auto_1fr] items-center sm:h-[84px]">
@@ -70,32 +70,6 @@ function HeaderBar({ pathname }: { pathname: string }) {
             >
               <Menu className="size-5" strokeWidth={1.5} />
             </button>
-            <nav aria-label="Hovedmeny" className="hidden lg:block">
-              <ul className="flex items-center gap-7">
-                {MAIN_NAV.map((item) => {
-                  const active = pathname.startsWith(item.href);
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        className={cn(
-                          "group relative py-2 text-[11px] font-medium uppercase tracking-[0.2em]",
-                          active && "text-gold-light",
-                        )}
-                      >
-                        {item.label}
-                        <span
-                          className={cn(
-                            "absolute -bottom-0.5 left-0 h-px bg-gold-light transition-all duration-500 ease-luxe",
-                            active ? "w-full" : "w-0 group-hover:w-full",
-                          )}
-                        />
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </nav>
           </div>
 
           <Logo light={transparent} />
@@ -103,7 +77,7 @@ function HeaderBar({ pathname }: { pathname: string }) {
           <div className="flex items-center justify-end gap-1 sm:gap-3">
             <Link
               href="/kontakt"
-              className="hidden text-[11px] font-medium uppercase tracking-[0.2em] hover:text-gold-light xl:inline"
+              className="hidden text-[11px] font-medium uppercase tracking-[0.2em] hover:text-gold-light lg:inline"
             >
               Kontakt oss
             </Link>
@@ -139,6 +113,38 @@ function HeaderBar({ pathname }: { pathname: string }) {
             </button>
           </div>
         </div>
+        <nav
+          aria-label="Hovedmeny"
+          className={cn(
+            "hidden border-t transition-colors duration-500 lg:block",
+            transparent ? "border-paper/15" : "border-line",
+          )}
+        >
+          <ul className="container-luxe flex h-11 items-center justify-center gap-9 xl:gap-12">
+            {MAIN_NAV.map((item) => {
+              const active = pathname.startsWith(item.href);
+              return (
+                <li key={item.href}>
+                  <Link
+                    href={item.href}
+                    className={cn(
+                      "group relative whitespace-nowrap py-2 text-[11px] font-medium uppercase tracking-[0.2em]",
+                      active && "text-gold-light",
+                    )}
+                  >
+                    {item.label}
+                    <span
+                      className={cn(
+                        "absolute -bottom-0.5 left-0 h-px bg-gold-light transition-all duration-500 ease-luxe",
+                        active ? "w-full" : "w-0 group-hover:w-full",
+                      )}
+                    />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
       </header>
 
       <AnimatePresence>

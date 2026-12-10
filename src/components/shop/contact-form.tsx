@@ -50,6 +50,7 @@ export function ContactForm() {
         <textarea name="message" rows={6} className={cn("input-luxe resize-none", err.message && "border-danger")} />
         {err.message && <span className="mt-1 block text-xs text-danger">{err.message}</span>}
       </label>
+      {state.error && <p className="text-sm text-danger sm:col-span-2" role="alert">{state.error}</p>}
       <input type="text" name="website" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden />
       <div className="sm:col-span-2">
         <Button type="submit" disabled={pending} size="lg">

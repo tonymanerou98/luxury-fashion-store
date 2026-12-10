@@ -14,16 +14,29 @@ interface Props {
   base: ProductFilters;
   searchParams: Promise<SearchParams>;
   facet?: "category" | "gender" | "both";
+  /** Show the "Ny / Brukt" filter (hidden on pages that already fix the type). */
+  showListingType?: boolean;
 }
 
-async function CollectionResults({ base, searchParams, facet }: Pick<Props, "base" | "searchParams" | "facet">) {
+async function CollectionResults({
+  base,
+  searchParams,
+  facet,
+  showListingType,
+}: Pick<Props, "base" | "searchParams" | "facet" | "showListingType">) {
   const params = await searchParams;
   const filters = { ...parseFilters(params), ...base };
   const [products, colors] = await Promise.all([getProducts(filters), getAvailableColors()]);
 
   return (
     <>
-      <FilterBar resultCount={products.length} colors={colors} facet={facet} />
+      <FilterBar
+        resultCount={products.length}
+        colors={colors}
+        facet={facet}
+        showListingType={showListingType}
+        alwaysShowConditions={base.listingType === "brukt"}
+      />
       <div className="py-12 sm:py-16">
         {products.length > 0 ? (
           <ProductGrid products={products} />
@@ -41,7 +54,7 @@ async function CollectionResults({ base, searchParams, facet }: Pick<Props, "bas
   );
 }
 
-export function CollectionPage({ eyebrow, title, description, base, searchParams, facet }: Props) {
+export function CollectionPage({ eyebrow, title, description, base, searchParams, facet, showListingType = true }: Props) {
   return (
     <>
       <section className="bg-cream">
@@ -65,7 +78,7 @@ export function CollectionPage({ eyebrow, title, description, base, searchParams
             </>
           }
         >
-          <CollectionResults base={base} searchParams={searchParams} facet={facet} />
+          <CollectionResults base={base} searchParams={searchParams} facet={facet} showListingType={showListingType} />
         </Suspense>
       </div>
     </>

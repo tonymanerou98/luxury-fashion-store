@@ -1,7 +1,14 @@
 import Image, { type ImageProps } from "next/image";
 
-/** next/image wrapper: local SVG visuals are served as-is, photos are optimised. */
+// Hosts optimised by next/image (see images.remotePatterns in next.config.ts).
+const OPTIMIZED_REMOTE = /^https:\/\/[a-z0-9-]+\.public\.blob\.vercel-storage\.com\//;
+
+/**
+ * next/image wrapper. Local SVG visuals are served as-is, and photos on an
+ * unknown https host are loaded directly instead of crashing the page.
+ */
 export function ProductImage(props: ImageProps) {
   const src = typeof props.src === "string" ? props.src : "";
-  return <Image {...props} unoptimized={props.unoptimized ?? src.endsWith(".svg")} alt={props.alt} />;
+  const passthrough = src.endsWith(".svg") || (src.startsWith("http") && !OPTIMIZED_REMOTE.test(src));
+  return <Image {...props} unoptimized={props.unoptimized ?? passthrough} alt={props.alt} />;
 }

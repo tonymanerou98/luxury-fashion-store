@@ -6,12 +6,14 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { PRODUCTS_TAG } from "@/lib/products";
 import { db } from "@/lib/db";
-import { ALL_SIZES, CATEGORIES, GENDERS } from "@/lib/catalog";
+import { ALL_SIZES, CATEGORIES, CONDITIONS, GENDERS, LISTING_TYPES } from "@/lib/catalog";
+import { releaseReservation } from "@/lib/orders";
+import { sendShippedEmail } from "@/lib/email";
 import { ORDER_STATUSES, type OrderStatus } from "@/lib/order-status";
 import { slugify } from "@/lib/utils";
 import { isStripeConfigured, isVippsConfigured } from "@/lib/config";
 import { cancelVippsPayment, captureVippsPayment, refundVippsPayment } from "@/lib/payments/vipps";
-import { refundStripeSession } from "@/lib/payments/stripe";
+import { expireStripeSession, refundStripeSession } from "@/lib/payments/stripe";
 
 export interface FormState {
   error?: string;
@@ -47,6 +49,9 @@ const productSchema = z.object({
         .min(1, "Legg inn minst ett bilde"),
     ),
   stock: z.coerce.number().int().min(0, "Lager kan ikke være negativt").max(100_000),
+  listingType: z.enum(LISTING_TYPES.map((t) => t.slug) as [string, ...string[]], { message: "Velg ny eller brukt" }),
+  condition: z.union([z.literal(""), z.enum(CONDITIONS.map((c) => c.slug) as [string, ...string[]])]),
+  conditionNote: z.string().trim().max(500, "Maks 500 tegn"),
   featured: z.boolean(),
   active: z.boolean(),
 });
@@ -64,6 +69,9 @@ function parseProduct(formData: FormData) {
     colors: formData.get("colors") ?? "",
     images: formData.get("images") ?? "",
     stock: formData.get("stock"),
+    listingType: formData.get("listingType") ?? "ny",
+    condition: formData.get("condition") ?? "",
+    conditionNote: formData.get("conditionNote") ?? "",
     featured: formData.get("featured") === "on",
     active: formData.get("active") === "on",
   });
@@ -85,6 +93,9 @@ export async function saveProduct(productId: string | null, _prev: FormState, fo
   if (!parsed.success) return { error: "Kontroller feltene.", fieldErrors: toFieldErrors(parsed.error) };
 
   const p = parsed.data;
+  if (p.listingType === "brukt" && !p.condition) {
+    return { error: "Kontroller feltene.", fieldErrors: { condition: "Velg plaggets stand for brukte plagg" } };
+  }
   const slug = slugify(p.slug || p.name);
   if (!slug) return { fieldErrors: { slug: "Ugyldig URL-navn" } };
 
@@ -108,6 +119,9 @@ export async function saveProduct(productId: string | null, _prev: FormState, fo
     ),
     images: JSON.stringify(p.images),
     stock: p.stock,
+    listingType: p.listingType,
+    condition: p.listingType === "brukt" ? p.condition || null : null,
+    conditionNote: p.listingType === "brukt" ? p.conditionNote || null : null,
     featured: p.featured,
     active: p.active,
   };
@@ -133,17 +147,6 @@ export async function toggleProductActive(productId: string) {
   revalidateShop();
 }
 
-async function restock(orderId: string) {
-  const order = await db.order.findUnique({ where: { id: orderId }, include: { items: true } });
-  if (!order?.stockDeducted) return;
-  await db.$transaction([
-    ...order.items
-      .filter((i) => i.productId)
-      .map((i) => db.product.update({ where: { id: i.productId! }, data: { stock: { increment: i.quantity } } })),
-    db.order.update({ where: { id: orderId }, data: { stockDeducted: false } }),
-  ]);
-}
-
 export async function updateOrder(orderId: string, _prev: FormState, formData: FormData): Promise<FormState> {
   await requireAdmin();
   const status = String(formData.get("status")) as OrderStatus;
@@ -152,6 +155,9 @@ export async function updateOrder(orderId: string, _prev: FormState, formData: F
 
   const order = await db.order.findUnique({ where: { id: orderId } });
   if (!order) return { error: "Fant ikke ordren." };
+  if ((order.status === "CANCELLED" || order.status === "REFUNDED") && status !== order.status) {
+    return { error: "Kansellerte eller refunderte ordrer kan ikke gjenåpnes. Be kunden bestille på nytt." };
+  }
 
   let paymentStatus = order.paymentStatus;
   try {
@@ -167,10 +173,13 @@ export async function updateOrder(orderId: string, _prev: FormState, formData: F
       if (vipps && order.paymentStatus === "AUTHORIZED") {
         await cancelVippsPayment(order.paymentReference!);
         paymentStatus = "FAILED";
+      } else if (stripe && order.paymentStatus === "AWAITING") {
+        await expireStripeSession(order.paymentReference!);
+        paymentStatus = "FAILED";
       } else if (order.paymentStatus === "CAPTURED") {
         return { error: "Ordren er allerede belastet. Velg «Refundert» for å tilbakebetale kunden." };
       }
-      await restock(orderId);
+      await releaseReservation(orderId);
       updateTag(PRODUCTS_TAG);
     }
     if (status === "REFUNDED" && order.status !== "REFUNDED") {
@@ -178,7 +187,7 @@ export async function updateOrder(orderId: string, _prev: FormState, formData: F
       if (vipps) await refundVippsPayment(order.paymentReference!, order.totalOre);
       else if (stripe) await refundStripeSession(order.paymentReference!);
       else return { error: "Betalingsleverandøren er ikke konfigurert – refunder manuelt." };
-      await restock(orderId);
+      await releaseReservation(orderId);
       updateTag(PRODUCTS_TAG);
     }
   } catch (error) {
@@ -186,9 +195,16 @@ export async function updateOrder(orderId: string, _prev: FormState, formData: F
     return { error: "Betalingsoperasjonen feilet. Se serverloggen for detaljer." };
   }
 
-  await db.order.update({ where: { id: orderId }, data: { status, trackingNumber, paymentStatus } });
+  const updated = await db.order.update({ where: { id: orderId }, data: { status, trackingNumber, paymentStatus } });
+
+  let emailNote = "";
+  if (status === "SHIPPED" && !order.shippedEmailSentAt) {
+    const sent = await sendShippedEmail(updated).catch(() => false);
+    if (sent) await db.order.update({ where: { id: orderId }, data: { shippedEmailSentAt: new Date() } });
+    emailNote = sent ? " Kunden har fått e-post om forsendelsen." : " (E-post er ikke konfigurert – kunden ble ikke varslet.)";
+  }
   revalidatePath("/admin", "layout");
-  return { success: "Ordren er oppdatert." };
+  return { success: `Ordren er oppdatert.${emailNote}` };
 }
 
 export async function toggleMessageHandled(id: string) {

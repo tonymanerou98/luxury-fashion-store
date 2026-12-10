@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { isShippingMethod, isValidNorwegianPostalCode } from "./shipping";
+import { isShippingMethod, isSvalbardPostalCode, isValidNorwegianPostalCode } from "./shipping";
 
 export const cartLineSchema = z.object({
   productId: z.string().min(1),
@@ -20,7 +20,8 @@ export const checkoutSchema = z.object({
   postalCode: z
     .string()
     .trim()
-    .refine(isValidNorwegianPostalCode, "Postnummer må være fire siffer"),
+    .refine(isValidNorwegianPostalCode, "Postnummer må være fire siffer")
+    .refine((c) => !isSvalbardPostalCode(c), "Vi leverer dessverre ikke til Svalbard"),
   city: z.string().trim().min(2, "Skriv inn poststed").max(100),
   shippingMethod: z.string().refine(isShippingMethod, "Velg leveringsmåte"),
   paymentProvider: z.enum(["stripe", "vipps"], { message: "Velg betalingsmåte" }),

@@ -1,6 +1,7 @@
 "use server";
 
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { redirect } from "next/navigation";
 import { verifyPassword } from "@/lib/password";
 import { SESSION_COOKIE, createSessionToken, sessionCookieOptions } from "@/lib/session";
@@ -12,8 +13,10 @@ export async function login(_prev: { error?: string }, formData: FormData): Prom
   const email = String(formData.get("email") ?? "").trim().toLowerCase();
   const password = String(formData.get("password") ?? "");
 
+  // Per IP: at most 10 attempts per 15 minutes, whatever e-mail is tried.
+  const ipLimit = rateLimit(`login:${clientIp(await headers())}`, 10, 15 * 60_000);
   const entry = attempts.get(email);
-  if (entry && entry.until > Date.now()) {
+  if (!ipLimit.ok || (entry && entry.until > Date.now())) {
     return { error: "For mange forsøk. Vent noen minutter og prøv igjen." };
   }
 

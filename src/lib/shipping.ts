@@ -54,3 +54,11 @@ export function shippingPriceNok(methodId: ShippingMethodId, subtotalNok: number
 export function isValidNorwegianPostalCode(code: string) {
   return /^\d{4}$/.test(code) && code !== "0000";
 }
+
+/**
+ * Svalbard (9170–9179) is outside the Norwegian VAT area, so prices incl.
+ * 25 % MVA do not apply there. Deliveries are limited to mainland Norway.
+ */
+export function isSvalbardPostalCode(code: string) {
+  return /^917\d$/.test(code);
+}

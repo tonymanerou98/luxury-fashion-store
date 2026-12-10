@@ -7,6 +7,7 @@ import { OrderStatusBadge, PaymentStatusLabel } from "@/components/admin/status-
 import { OrderStatusForm } from "@/components/admin/order-status-form";
 import { ProductImage } from "@/components/ui/product-image";
 import { formatDate, formatOre } from "@/lib/utils";
+import { conditionInfo } from "@/lib/catalog";
 
 export default async function AdminOrderPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -42,7 +43,10 @@ export default async function AdminOrderPage({ params }: { params: Promise<{ id:
                   ) : (
                     i.name
                   )}
-                  <p className="text-xs text-muted">{i.color} · Str. {i.size} · {formatOre(i.unitPriceOre)}</p>
+                  <p className="text-xs text-muted">
+                    {i.color} · Str. {i.size} · {formatOre(i.unitPriceOre)}
+                    {conditionInfo(i.condition) ? ` · Brukt, ${conditionInfo(i.condition)!.label.toLowerCase()}` : ""}
+                  </p>
                 </div>
                 <span className="text-muted">× {i.quantity}</span>
                 <span className="w-24 text-right">{formatOre(i.unitPriceOre * i.quantity)}</span>

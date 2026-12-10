@@ -6,26 +6,31 @@ import { PageSkeleton } from "@/components/ui/skeletons";
 import { CheckCircle2, Clock, XCircle } from "lucide-react";
 import { db } from "@/lib/db";
 import { syncPaymentStatus } from "@/lib/payment-sync";
-import { shippingLabel } from "@/lib/orders";
+import { isValidOrderToken, shippingLabel } from "@/lib/orders";
 import { ProductImage } from "@/components/ui/product-image";
 import { buttonClasses } from "@/components/ui/button";
 import { Reveal } from "@/components/ui/reveal";
 import { ClearCart } from "@/components/shop/clear-cart";
 import { formatOre } from "@/lib/utils";
+import { conditionInfo } from "@/lib/catalog";
 
 export const metadata: Metadata = { title: "Ordrebekreftelse", robots: { index: false } };
-type Props = { params: Promise<{ id: string }> };
+type Props = { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string }> };
 
-export default function OrderPage({ params }: Props) {
+export default function OrderPage({ params, searchParams }: Props) {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <OrderContent params={params} />
+      <OrderContent params={params} searchParams={searchParams} />
     </Suspense>
   );
 }
 
-async function OrderContent({ params }: Props) {
-  const { id } = await params;
+async function OrderContent({ params, searchParams }: Props) {
+  const [{ id }, { t }] = await Promise.all([params, searchParams]);
+  // The page shows personal data: it is only served with the secret token
+  // from the checkout redirect / confirmation e-mail.
+  const access = await db.order.findUnique({ where: { id }, select: { accessToken: true } });
+  if (!access || !isValidOrderToken(access.accessToken, t)) notFound();
   await syncPaymentStatus(id);
   const order = await db.order.findUnique({ where: { id }, include: { items: true } });
   if (!order) notFound();
@@ -103,7 +108,10 @@ async function OrderContent({ params }: Props) {
                 </div>
                 <span className="flex-1">
                   {i.quantity} × {i.name}
-                  <span className="block text-xs text-muted">{i.color} · Str. {i.size}</span>
+                  <span className="block text-xs text-muted">
+                    {i.color} · Str. {i.size}
+                    {conditionInfo(i.condition) ? ` · Brukt, ${conditionInfo(i.condition)!.label.toLowerCase()}` : ""}
+                  </span>
                 </span>
                 <span>{formatOre(i.unitPriceOre * i.quantity)}</span>
               </li>

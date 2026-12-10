@@ -12,6 +12,7 @@ export function getStripe() {
 
 interface CheckoutOrder {
   id: string;
+  accessToken: string;
   number: string;
   email: string;
   shippingOre: number;
@@ -53,7 +54,9 @@ export async function createStripeCheckout(order: CheckoutOrder) {
       line_items: lineItems,
       client_reference_id: order.id,
       metadata: { orderId: order.id, orderNumber: order.number },
-      success_url: `${siteUrl()}/ordre/${order.id}?betaling=stripe&session_id={CHECKOUT_SESSION_ID}`,
+      // Unpaid sessions expire after 30 minutes; the webhook then releases the reserved stock.
+      expires_at: Math.floor(Date.now() / 1000) + 30 * 60,
+      success_url: `${siteUrl()}/ordre/${order.id}?t=${order.accessToken}`,
       cancel_url: `${siteUrl()}/kasse?avbrutt=1`,
     },
     { idempotencyKey: `checkout-${order.id}` },
@@ -66,6 +69,7 @@ export async function getStripeSessionStatus(sessionId: string) {
   const session = await getStripe().checkout.sessions.retrieve(sessionId);
   return {
     paid: session.payment_status === "paid",
+    expired: session.status === "expired",
     orderId: session.metadata?.orderId ?? session.client_reference_id ?? null,
     amountTotal: session.amount_total,
   };
@@ -79,4 +83,11 @@ export async function refundStripeSession(sessionId: string) {
     typeof session.payment_intent === "string" ? session.payment_intent : session.payment_intent?.id;
   if (!paymentIntent) throw new Error("Fant ingen betaling å refundere.");
   return stripe.refunds.create({ payment_intent: paymentIntent }, { idempotencyKey: `refund-${sessionId}` });
+}
+
+/** Closes an unpaid Checkout session so it can no longer be paid. */
+export async function expireStripeSession(sessionId: string) {
+  const stripe = getStripe();
+  const session = await stripe.checkout.sessions.retrieve(sessionId);
+  if (session.status === "open") await stripe.checkout.sessions.expire(sessionId);
 }

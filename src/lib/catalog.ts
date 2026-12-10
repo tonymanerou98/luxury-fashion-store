@@ -17,6 +17,55 @@ export const GENDERS = [
 
 export type GenderSlug = (typeof GENDERS)[number]["slug"];
 
+export const LISTING_TYPES = [
+  { slug: "ny", label: "Ny", plural: "Nye plagg" },
+  { slug: "brukt", label: "Brukt", plural: "Brukte plagg" },
+] as const;
+
+export type ListingType = (typeof LISTING_TYPES)[number]["slug"];
+
+/** Condition scale for second-hand garments, best first. */
+export const CONDITIONS = [
+  {
+    slug: "som-ny",
+    label: "Som ny",
+    level: 4,
+    description: "Ingen synlige tegn på bruk. Fremstår som nytt.",
+  },
+  {
+    slug: "svaert-god",
+    label: "Svært god stand",
+    level: 3,
+    description: "Lite brukt, med minimale tegn på bruk.",
+  },
+  {
+    slug: "god",
+    label: "God stand",
+    level: 2,
+    description: "Brukt og godt ivaretatt, med noen tegn på bruk.",
+  },
+  {
+    slug: "akseptabel",
+    label: "Akseptabel stand",
+    level: 1,
+    description: "Tydelige tegn på bruk, men fortsatt fint å bruke.",
+  },
+] as const;
+
+export type ConditionSlug = (typeof CONDITIONS)[number]["slug"];
+
+export function isListingType(value: string): value is ListingType {
+  return LISTING_TYPES.some((t) => t.slug === value);
+}
+
+export function isCondition(value: string): value is ConditionSlug {
+  return CONDITIONS.some((c) => c.slug === value);
+}
+
+export function conditionInfo(slug: string | null | undefined) {
+  return CONDITIONS.find((c) => c.slug === slug) ?? null;
+}
+
 export const ALL_SIZES = ["XS", "S", "M", "L", "XL", "XXL"] as const;
 
 export const SORT_OPTIONS = [
@@ -46,6 +95,10 @@ export interface Product {
   colors: ProductColor[];
   images: string[];
   stock: number;
+  listingType: ListingType;
+  /** Only set for second-hand products. */
+  condition: ConditionSlug | null;
+  conditionNote: string | null;
   featured: boolean;
   active: boolean;
   createdAt: string;
@@ -90,6 +143,9 @@ export function toProduct(row: DbProduct): Product {
     colors: parseJson<ProductColor[]>(row.colors, []),
     images: parseJson<string[]>(row.images, []),
     stock: row.stock,
+    listingType: isListingType(row.listingType) ? row.listingType : "ny",
+    condition: row.listingType === "brukt" && row.condition && isCondition(row.condition) ? row.condition : null,
+    conditionNote: row.listingType === "brukt" ? row.conditionNote : null,
     featured: row.featured,
     active: row.active,
     createdAt: row.createdAt.toISOString(),

@@ -9,11 +9,13 @@ export function QuantityStepper({
   onChange,
   size = "md",
   label = "Antall",
+  max = MAX_QUANTITY,
 }: {
   value: number;
   onChange: (value: number) => void;
   size?: "sm" | "md";
   label?: string;
+  max?: number;
 }) {
   const h = size === "sm" ? "h-9" : "h-12";
   return (
@@ -31,8 +33,8 @@ export function QuantityStepper({
       </span>
       <button
         type="button"
-        onClick={() => onChange(value + 1)}
-        disabled={value >= MAX_QUANTITY}
+        onClick={() => onChange(Math.min(max, value + 1))}
+        disabled={value >= max}
         className={cn(
           "flex items-center justify-center text-stone transition-colors hover:text-ink disabled:opacity-30",
           size === "sm" ? "w-9" : "w-12",

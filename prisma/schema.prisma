@@ -1,6 +1,7 @@
 // Database schema for LUXURY FASHION.
-// SQLite is used locally. For production, switch `provider` to "postgresql"
-// and point DATABASE_URL at a managed Postgres instance.
+// This file targets SQLite for local development.
+// Production uses PostgreSQL through prisma/schema.postgres.prisma, which is
+// generated from this file: run `npm run db:sync-schema` after every change.
 
 generator client {
   provider = "prisma-client-js"
@@ -31,6 +32,12 @@ model Product {
   /// JSON array of image URLs
   images         String
   stock          Int         @default(0)
+  /// ny (new) | brukt (second hand)
+  listingType    String      @default("ny")
+  /// Only for second hand: som-ny | svaert-god | god | akseptabel
+  condition      String?
+  /// Optional remarks about wear, e.g. "Liten flekk på venstre erme"
+  conditionNote  String?
   featured       Boolean     @default(false)
   active         Boolean     @default(true)
   createdAt      DateTime    @default(now())
@@ -39,12 +46,15 @@ model Product {
 
   @@index([category])
   @@index([gender])
+  @@index([listingType])
 }
 
 model Order {
   id                String      @id @default(cuid())
   /// Short human-readable order number, e.g. LF-24001
   number            String      @unique
+  /// Secret token that gives the customer access to the confirmation page
+  accessToken       String?     @unique
   /// PENDING_PAYMENT | PAID | PROCESSING | SHIPPED | DELIVERED | CANCELLED | REFUNDED
   status            String      @default("PENDING_PAYMENT")
   /// stripe | vipps
@@ -68,7 +78,10 @@ model Order {
   totalOre          Int
   notes             String?
   trackingNumber    String?
+  /// true while the ordered quantities are reserved (taken out of stock)
   stockDeducted     Boolean     @default(false)
+  confirmationSentAt DateTime?
+  shippedEmailSentAt DateTime?
   createdAt         DateTime    @default(now())
   updatedAt         DateTime    @updatedAt
   items             OrderItem[]
@@ -87,6 +100,8 @@ model OrderItem {
   image        String
   size         String
   color        String
+  /// Snapshot of the second-hand condition at purchase time (null for new items)
+  condition    String?
   unitPriceOre Int
   quantity     Int
 }

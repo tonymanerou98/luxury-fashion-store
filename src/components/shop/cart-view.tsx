@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ShoppingBag, X } from "lucide-react";
-import { cartSubtotal, lineKey, useCart } from "@/store/cart";
+import { cartSubtotal, lineKey, lineMax, useCart } from "@/store/cart";
 import { useHydrated } from "@/hooks/use-hydrated";
 import { ProductImage } from "@/components/ui/product-image";
 import { QuantityStepper } from "./quantity-stepper";
@@ -59,7 +59,8 @@ export function CartView() {
                     </Link>
                     <div className="flex flex-col">
                       <Link href={`/produkt/${item.slug}`} className="text-sm hover:text-gold">{item.name}</Link>
-                      <p className="mt-1 text-xs text-muted">{item.color} · Str. {item.size}</p>
+                      <p className="mt-1 text-xs text-muted">{item.color} · Str. {item.size}
+                              {item.conditionLabel ? ` · Brukt, ${item.conditionLabel.toLowerCase()}` : ""}</p>
                       <p className="mt-1 text-xs text-muted">{formatNOK(item.price)} per stk.</p>
                       <button
                         type="button"
@@ -71,7 +72,7 @@ export function CartView() {
                     </div>
                   </div>
                   <div className="col-span-6 sm:col-span-3 sm:text-center">
-                    <QuantityStepper value={item.quantity} onChange={(q) => updateQuantity(key, q)} />
+                    <QuantityStepper value={item.quantity} max={lineMax(item)} onChange={(q) => updateQuantity(key, q)} />
                   </div>
                   <p className="col-span-6 text-right font-serif text-xl sm:col-span-3">{formatNOK(item.price * item.quantity)}</p>
                 </motion.li>

@@ -76,31 +76,50 @@ Le statut payé n'est jamais déduit du navigateur. Il vient soit d'un webhook d
 
 Voir `src/lib/shipping.ts` : point relais à 99 kr (gratuit dès 1 500 kr), livraison à domicile à 149 kr, express Bring à 249 kr. Le code postal doit compter 4 chiffres. Pour des tarifs dynamiques et des étiquettes d'envoi, branchez l'API Bring (Mybring) à cet endroit.
 
+## Seconde main (Gjenbruk)
+
+- Chaque produit est soit **Nytt plagg** (neuf), soit **Brukt plagg** (seconde main). Le choix se fait dans l'admin, en haut de la fiche produit.
+- Un article de seconde main a une **stand** (état) obligatoire : *Som ny*, *Svært god stand*, *God stand* ou *Akseptabel stand*. Une note libre est possible, par exemple « Liten slitasje på mansjettene ».
+- Le stock vaut 1 par défaut, car il s'agit souvent d'une pièce unique. Le panier ne permet jamais de dépasser le stock.
+- Le stock est **réservé dès la création de la commande**, ce qui évite de vendre deux fois la même pièce. Il est libéré si le paiement échoue, expire (30 min chez Stripe, 45 min au maximum en général) ou si la commande est annulée.
+- Côté client : page `/gjenbruk`, filtre « Nytt eller brukt » sur toutes les collections, filtre « Stand », badge sur les cartes et échelle d'état sur la fiche produit.
+
 ## Images
 
 Les visuels livrés sont des illustrations SVG générées (`npm run images:generate`). Avant le lancement, remplacez-les par de vraies photos :
 - **Produits :** dans l'admin, bouton « Last opp bilder » ou URL https. Mettez une image par couleur, dans le même ordre que les couleurs.
-- **Image d'accueil :** remplacez `public/images/hero.svg` et ajustez `src/components/home/hero.tsx`.
+- **Image d'accueil :** `public/images/hero.svg`. **Collections :** `public/images/herre.svg`, `public/images/dame.svg`, `public/images/kategori-*.svg`.
 
-L'upload enregistre les fichiers dans `public/uploads`. Cela fonctionne sur un serveur Node ou un VPS, mais pas sur un hébergement serverless (Vercel) : utilisez alors un stockage objet (S3, Cloudinary, Vercel Blob).
+Les photos téléversées vont dans Vercel Blob si `BLOB_READ_WRITE_TOKEN` est défini, sinon dans `public/uploads` (serveur Node ou VPS uniquement). Les fichiers sont vérifiés : seuls JPG, PNG, WebP et AVIF sont acceptés.
 
-## Mise en production (checklist)
+## Base de données de production
 
-- [ ] PostgreSQL : `provider = "postgresql"` dans `prisma/schema.prisma`, puis `npx prisma db push`
-- [ ] `AUTH_SECRET`, `ADMIN_EMAIL` et `ADMIN_PASSWORD_HASH` définitifs
-- [ ] Clés Stripe et Vipps, plus les webhooks
-- [ ] Vraies coordonnées et numéro d'organisation (`src/app/(shop)/kontakt/page.tsx`)
-- [ ] Photos réelles des produits et de l'accueil
-- [ ] E-mails de confirmation de commande (par exemple Resend ou Postmark), à brancher dans `markOrderPaid`
-- [ ] Inscription à la newsletter (`src/components/layout/newsletter-form.tsx`)
+- En local : SQLite (`prisma/schema.prisma`). En production : PostgreSQL via `prisma/schema.postgres.prisma`, généré par `npm run db:sync-schema`, et les migrations de `prisma/migrations`.
+- `npm run build:prod` génère le client PostgreSQL, applique les migrations (`prisma migrate deploy`) puis construit le site.
+- Première mise en ligne seulement, pour charger les produits de démo : `DATABASE_URL=... npm run db:prod:seed`. Sautez cette étape pour démarrer avec un catalogue vide.
+- Après toute modification de `prisma/schema.prisma` : `npm run db:sync-schema`, puis créez une migration avec `npx prisma migrate dev --schema prisma/schema.postgres.prisma` sur une base PostgreSQL de développement.
+
+## Mise en ligne (Vercel + domaine personnel)
+
+1. **Base :** créez une base PostgreSQL (Neon ou Supabase, région Europe, Francfort ou Stockholm). Copiez l'URL de connexion.
+2. **Projet Vercel :** importez le dépôt GitHub. Dans *Settings → Build*, définissez la commande de build : `npm run build:prod`.
+3. **Variables d'environnement :** recopiez toutes celles de `.env.example` dans Vercel, notamment `DATABASE_URL`, `AUTH_SECRET`, `ADMIN_*`, `NEXT_PUBLIC_SITE_URL=https://www.votre-domaine.no`, les variables `NEXT_PUBLIC_COMPANY_*`, Resend et Stripe/Vipps. Pour Vercel Blob, créez un store Blob dans *Storage* : le jeton est ajouté automatiquement.
+4. **Domaine :** dans *Settings → Domains*, ajoutez `votre-domaine.no` et `www.votre-domaine.no`. Chez le registraire (Domeneshop, One.com…), créez un enregistrement A `@ → 76.76.21.21` et un CNAME `www → cname.vercel-dns.com`. Le certificat HTTPS est automatique.
+5. **Stripe :** dans *Developers → Webhooks*, ajoutez `https://www.votre-domaine.no/api/webhooks/stripe` avec les événements `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed` et `checkout.session.expired`. Copiez le secret dans `STRIPE_WEBHOOK_SECRET`.
+6. **Vipps :** enregistrez le webhook `https://www.votre-domaine.no/api/webhooks/vipps` via l'API Webhooks de Vipps. Copiez le secret dans `VIPPS_WEBHOOK_SECRET`.
+7. **E-mails :** vérifiez votre domaine chez Resend (enregistrements DNS SPF/DKIM) et renseignez `EMAIL_FROM`.
+8. **Test final :** faites un achat test en mode test Stripe/Vipps, vérifiez l'e-mail et la commande dans l'admin, puis passez aux clés de production.
 
 ## Commandes utiles
 
 ```bash
-npm run dev          # développement
-npm run build        # build de production
-npm start            # serveur de production
-npm run lint         # ESLint
-npm run typecheck    # TypeScript
-npm run db:seed      # (ré)insère les produits de démo
+npm run dev             # développement (SQLite)
+npm run build           # build local
+npm run build:prod      # build de production (PostgreSQL + migrations)
+npm start               # serveur de production
+npm run lint            # ESLint
+npm run typecheck       # TypeScript
+npm run db:seed         # (ré)insère les produits de démo en local
+npm run db:sync-schema  # régénère le schéma PostgreSQL
+npm run admin:hash -- "mot-de-passe"   # hash du mot de passe admin
 ```

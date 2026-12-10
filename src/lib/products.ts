@@ -1,8 +1,15 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
 import type { Prisma } from "@prisma/client";
-import { db } from "./db";
-import { toProduct, type CategorySlug, type GenderSlug, type SortValue } from "./catalog";
+import { db, insensitive } from "./db";
+import {
+  toProduct,
+  type CategorySlug,
+  type ConditionSlug,
+  type GenderSlug,
+  type ListingType,
+  type SortValue,
+} from "./catalog";
 
 /** Cache tag for every catalogue read; invalidated when products or stock change. */
 export const PRODUCTS_TAG = "products";
@@ -21,6 +28,8 @@ export interface ProductFilters {
   minPrice?: number;
   maxPrice?: number;
   sort?: SortValue;
+  listingType?: ListingType;
+  conditions?: ConditionSlug[];
 }
 
 function orderBy(sort?: SortValue): Prisma.ProductOrderByWithRelationInput {
@@ -42,6 +51,11 @@ export async function getProducts(filters: ProductFilters = {}) {
   const where: Prisma.ProductWhereInput = { active: true };
 
   if (filters.category) where.category = filters.category;
+  if (filters.listingType) where.listingType = filters.listingType;
+  if (filters.conditions?.length) {
+    where.listingType = "brukt";
+    where.condition = { in: filters.conditions };
+  }
   // "Herre" and "Dame" pages also include unisex pieces.
   if (filters.gender) where.gender = { in: [filters.gender, "unisex"] };
   if (filters.minPrice !== undefined || filters.maxPrice !== undefined) {
@@ -50,8 +64,8 @@ export async function getProducts(filters: ProductFilters = {}) {
   if (filters.query) {
     const q = filters.query.trim();
     where.OR = [
-      { name: { contains: q } },
-      { description: { contains: q } },
+      { name: { contains: q, ...insensitive } },
+      { description: { contains: q, ...insensitive } },
       { category: { contains: q.toLowerCase() } },
     ];
   }

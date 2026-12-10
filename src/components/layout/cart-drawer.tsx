@@ -4,7 +4,7 @@ import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { ShoppingBag, X } from "lucide-react";
 import { useEffect } from "react";
-import { cartSubtotal, lineKey, useCart } from "@/store/cart";
+import { cartSubtotal, lineKey, lineMax, useCart } from "@/store/cart";
 import { ProductImage } from "@/components/ui/product-image";
 import { QuantityStepper } from "@/components/shop/quantity-stepper";
 import { FreeShippingProgress } from "@/components/shop/free-shipping-progress";
@@ -96,11 +96,13 @@ export function CartDrawer() {
                             </div>
                             <p className="mt-1 text-xs text-muted">
                               {item.color} · Str. {item.size}
+                              {item.conditionLabel ? ` · Brukt, ${item.conditionLabel.toLowerCase()}` : ""}
                             </p>
                             <div className="mt-auto flex items-center justify-between pt-3">
                               <QuantityStepper
                                 size="sm"
                                 value={item.quantity}
+                                max={lineMax(item)}
                                 onChange={(q) => updateQuantity(key, q)}
                               />
                               <button
