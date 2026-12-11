@@ -5,6 +5,11 @@ The app runs on Cloudflare Workers through the official adapter
 paths keep working unchanged: local development (SQLite, `npm run dev`) and
 Vercel (`npm run build:prod`).
 
+> **No computer setup?** `docs/cloudflare-github-actions.md` (in French)
+> builds and uploads the **Preview** on GitHub's servers with the workflow
+> `.github/workflows/cloudflare-preview.yml`: nothing to install locally, and
+> no production deploy.
+
 This guide has two clearly separated stages:
 
 | | **Part A: Preview** | **Part B: Production** |
@@ -289,7 +294,8 @@ version without deploying it**. The output prints two links:
   always points to the latest upload with this alias.
 
 The Worker's main address (`https://luxury-fashion-store.<your-subdomain>.workers.dev`)
-stays without a deployed version.
+stays without a deployed version. Preview links exist because `wrangler.jsonc`
+sets `"preview_urls": true` (Wrangler's default is `false`).
 
 Repeat this command after every code change, or after changing a value in
 `.env.production.local` or `.dev.vars`.

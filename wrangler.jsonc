@@ -7,6 +7,9 @@
   "main": ".open-next/worker.js",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  // Serve uploaded versions on preview URLs (<alias>-luxury-fashion-store.<subdomain>.workers.dev).
+  // `wrangler versions upload` only creates these links when this is true (default: false).
+  "preview_urls": true,
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
