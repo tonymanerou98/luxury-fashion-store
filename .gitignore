@@ -44,3 +44,10 @@ next-env.d.ts
 /prisma/*.db
 /prisma/*.db-journal
 /public/uploads/
+
+# cloudflare (OpenNext / wrangler)
+.open-next
+.wrangler
+.dev.vars
+.dev.vars.*
+!.dev.vars.example

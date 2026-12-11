@@ -7,6 +7,7 @@
 // generated from this file: run `npm run db:sync-schema` after every change.
 
 generator client {
+  engineType = "client"
   provider = "prisma-client-js"
 }
 

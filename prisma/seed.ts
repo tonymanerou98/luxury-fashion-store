@@ -1,7 +1,7 @@
-import { PrismaClient } from "@prisma/client";
 import { COLORS, SEED_PRODUCTS } from "./catalog-data";
+import { createPrismaClient } from "../src/lib/prisma-client";
 
-const db = new PrismaClient();
+const db = createPrismaClient();
 
 async function main() {
   for (const p of SEED_PRODUCTS) {

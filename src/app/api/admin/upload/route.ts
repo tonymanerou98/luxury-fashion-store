@@ -18,10 +18,15 @@ function sniffImage(bytes: Uint8Array): { ext: string; mime: string } | null {
   return null;
 }
 
+/** Cloudflare R2 bucket bound as PRODUCT_IMAGES in wrangler.jsonc (Workers only). */
+type R2Bucket = { put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
+const onWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
+
 /**
  * Stores product photos. With BLOB_READ_WRITE_TOKEN set (Vercel Blob) the
- * file goes to cloud storage; otherwise it is written to /public/uploads,
- * which only works on a server with a persistent disk.
+ * file goes to cloud storage; on Cloudflare Workers it goes to the R2 bucket
+ * PRODUCT_IMAGES (public URL in R2_PUBLIC_URL); otherwise it is written to
+ * /public/uploads, which only works on a server with a persistent disk.
  */
 export async function POST(request: Request) {
   if (!(await getAdminSession())) return NextResponse.json({ error: "Ikke autorisert" }, { status: 401 });
@@ -41,6 +46,21 @@ export async function POST(request: Request) {
     const { put } = await import("@vercel/blob");
     const blob = await put(`produkter/${name}`, Buffer.from(bytes), { access: "public", contentType: type.mime });
     return NextResponse.json({ url: blob.url });
+  }
+
+  if (onWorkers) {
+    const { getCloudflareContext } = await import("@opennextjs/cloudflare");
+    const bucket = (getCloudflareContext().env as unknown as { PRODUCT_IMAGES?: R2Bucket }).PRODUCT_IMAGES;
+    const publicUrl = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+    if (!bucket || !publicUrl) {
+      return NextResponse.json(
+        { error: "Bildelagring er ikke konfigurert. Koble til R2-bøtta PRODUCT_IMAGES og sett R2_PUBLIC_URL." },
+        { status: 503 },
+      );
+    }
+    const key = `produkter/${name}`;
+    await bucket.put(key, bytes, { httpMetadata: { contentType: type.mime } });
+    return NextResponse.json({ url: `${publicUrl}/${key}` });
   }
 
   if (process.env.VERCEL) {

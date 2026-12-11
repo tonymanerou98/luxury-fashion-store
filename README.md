@@ -142,6 +142,12 @@ Les photos téléversées vont dans Vercel Blob si `BLOB_READ_WRITE_TOKEN` est d
 7. **E-mails :** vérifiez votre domaine chez Resend (enregistrements DNS SPF/DKIM) et renseignez `EMAIL_FROM`.
 8. **Test final :** faites un achat test en mode test Stripe/Vipps, vérifiez l'e-mail et la commande dans l'admin, puis passez aux clés de production.
 
+## Alternative : Cloudflare Workers
+
+Le projet peut aussi tourner sur Cloudflare Workers (adaptateur `@opennextjs/cloudflare`,
+photos produits sur R2, base Neon). Guide complet, variables et commandes :
+[docs/cloudflare.md](docs/cloudflare.md). Rien n'est déployé automatiquement.
+
 ## Commandes utiles
 
 ```bash

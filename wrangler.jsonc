@@ -1,0 +1,35 @@
+// Cloudflare Workers configuration (OpenNext adapter). See docs/cloudflare.md.
+// Nothing here is deployed automatically: `npm run cf:upload` / `npm run cf:deploy`
+// must be run manually after `npx wrangler login`.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "luxury-fashion-store",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  // Lets the worker call itself (OpenNext cache revalidation).
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "luxury-fashion-store" }],
+  "r2_buckets": [
+    // Next.js incremental cache ("use cache", ISR pages).
+    { "binding": "NEXT_INC_CACHE_R2_BUCKET", "bucket_name": "luxury-fashion-store-opennext-cache" },
+    // Product photos uploaded from the admin area (served from R2_PUBLIC_URL).
+    { "binding": "PRODUCT_IMAGES", "bucket_name": "luxury-fashion-store-images" }
+  ],
+  "d1_databases": [
+    // Cache tags for revalidateTag/updateTag. Replace database_id with the id
+    // printed by `npx wrangler d1 create luxury-fashion-store-tag-cache`.
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "luxury-fashion-store-tag-cache",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "images": { "binding": "IMAGES" },
+  // Keep variables set in the Cloudflare dashboard when uploading.
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}
