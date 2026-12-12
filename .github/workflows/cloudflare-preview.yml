@@ -9,6 +9,8 @@
 # - The job uses the GitHub environment "preview": add yourself as a required reviewer
 #   there so every run waits for your approval before it can read any secret.
 # - Stripe live keys are refused; Vipps and all carriers are forced into test mode.
+# - CF_STORAGE_MODE=kv-free uses Workers KV instead of R2 (no payment method needed);
+#   see cloudflare/free-preview/ and docs/cloudflare.md (known issues).
 # - Secrets come from GitHub environment secrets; they are written to files on the
 #   temporary runner only, masked in logs, and deleted at the end.
 #
@@ -55,24 +57,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Safety check (Preview only)
-        run: |
-          set -euo pipefail
-          script=$(node -p "require('./package.json').scripts['cf:upload']")
-          if [ "$script" != "npm run cf:build && opennextjs-cloudflare upload" ]; then
-            echo "::error::cf:upload script changed unexpectedly: refusing to continue."; exit 1
-          fi
-          if grep -Eq '"routes"|"route"' wrangler.jsonc; then
-            echo "::error::wrangler.jsonc contains routes (custom domains): refusing a Preview upload."; exit 1
-          fi
-          echo "OK: this job only runs 'wrangler versions upload' (no production deploy)."
-
       - name: Check settings and write config files (values never printed)
         run: npx tsx scripts/cloudflare/prepare-preview.ts
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           CF_D1_DATABASE_ID: ${{ vars.CF_D1_DATABASE_ID || secrets.CF_D1_DATABASE_ID }}
+          CF_STORAGE_MODE: ${{ vars.CF_STORAGE_MODE }}
+          CF_KV_CACHE_ID: ${{ vars.CF_KV_CACHE_ID }}
+          CF_KV_IMAGES_ID: ${{ vars.CF_KV_IMAGES_ID }}
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           DATABASE_URL_DIRECT: ${{ secrets.DATABASE_URL_DIRECT }}
           AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
@@ -126,6 +119,18 @@ jobs:
           NEXT_PUBLIC_COMPANY_HOURS: ${{ vars.NEXT_PUBLIC_COMPANY_HOURS }}
           NEXT_PUBLIC_MAP_TILE_URL: ${{ vars.NEXT_PUBLIC_MAP_TILE_URL }}
           NEXT_PUBLIC_MAP_TILE_ATTRIBUTION: ${{ vars.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION }}
+
+      - name: Safety check (Preview only)
+        run: |
+          set -euo pipefail
+          script=$(node -p "require('./package.json').scripts['cf:upload']")
+          if [ "$script" != "npm run cf:build && opennextjs-cloudflare upload" ]; then
+            echo "::error::cf:upload script changed unexpectedly: refusing to continue."; exit 1
+          fi
+          if grep -Ev '^\s*//' wrangler.jsonc | grep -Eq '"routes"|"route"'; then
+            echo "::error::wrangler.jsonc contains routes (custom domains): refusing a Preview upload."; exit 1
+          fi
+          echo "OK: this job only runs 'wrangler versions upload' (no production deploy)."
 
       - name: Apply database migrations (only if CF_PREVIEW_RUN_MIGRATIONS is "true")
         if: vars.CF_PREVIEW_RUN_MIGRATIONS == 'true'

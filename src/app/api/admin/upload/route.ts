@@ -20,12 +20,15 @@ function sniffImage(bytes: Uint8Array): { ext: string; mime: string } | null {
 
 /** Cloudflare R2 bucket bound as PRODUCT_IMAGES in wrangler.jsonc (Workers only). */
 type R2Bucket = { put(key: string, value: Uint8Array, options?: { httpMetadata?: { contentType?: string } }): Promise<unknown> };
+/** Workers KV namespace bound as PRODUCT_IMAGES_KV (card-free preview, cloudflare/free-preview). */
+type KVStore = { put(key: string, value: Uint8Array, options?: { metadata?: { contentType: string } }): Promise<unknown> };
 const onWorkers = typeof navigator !== "undefined" && navigator.userAgent === "Cloudflare-Workers";
 
 /**
  * Stores product photos. With BLOB_READ_WRITE_TOKEN set (Vercel Blob) the
  * file goes to cloud storage; on Cloudflare Workers it goes to the R2 bucket
- * PRODUCT_IMAGES (public URL in R2_PUBLIC_URL); otherwise it is written to
+ * PRODUCT_IMAGES (public URL in R2_PUBLIC_URL), or, in the card-free preview,
+ * to the KV namespace PRODUCT_IMAGES_KV (served by /bilder/...); otherwise it is written to
  * /public/uploads, which only works on a server with a persistent disk.
  */
 export async function POST(request: Request) {
@@ -50,8 +53,14 @@ export async function POST(request: Request) {
 
   if (onWorkers) {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const bucket = (getCloudflareContext().env as unknown as { PRODUCT_IMAGES?: R2Bucket }).PRODUCT_IMAGES;
+    const cfEnv = getCloudflareContext().env as unknown as { PRODUCT_IMAGES?: R2Bucket; PRODUCT_IMAGES_KV?: KVStore };
+    const bucket = cfEnv.PRODUCT_IMAGES;
     const publicUrl = process.env.R2_PUBLIC_URL?.replace(/\/+$/, "");
+    if (!bucket && cfEnv.PRODUCT_IMAGES_KV) {
+      const key = `produkter/${name}`;
+      await cfEnv.PRODUCT_IMAGES_KV.put(key, bytes, { metadata: { contentType: type.mime } });
+      return NextResponse.json({ url: `/bilder/${key}` });
+    }
     if (!bucket || !publicUrl) {
       return NextResponse.json(
         { error: "Bildelagring er ikke konfigurert. Koble til R2-bøtta PRODUCT_IMAGES og sett R2_PUBLIC_URL." },

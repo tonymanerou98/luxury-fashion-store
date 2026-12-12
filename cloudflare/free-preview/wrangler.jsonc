@@ -1,0 +1,32 @@
+// Card-free PREVIEW configuration (Workers Free + KV + D1, no R2, no Images).
+// Copied over the root wrangler.jsonc by scripts/cloudflare/prepare-preview.ts
+// when CF_STORAGE_MODE=kv-free; the placeholder ids are replaced there.
+// See docs/cloudflare.md (card-free preview, known issues).
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "luxury-fashion-store",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+  "preview_urls": true,
+  "assets": {
+    "directory": ".open-next/assets",
+    "binding": "ASSETS"
+  },
+  "services": [{ "binding": "WORKER_SELF_REFERENCE", "service": "luxury-fashion-store" }],
+  "kv_namespaces": [
+    // Next.js page cache.
+    { "binding": "NEXT_INC_CACHE_KV", "id": "KV_CACHE_NAMESPACE_ID" },
+    // Product photos uploaded in /admin (served by /bilder/...).
+    { "binding": "PRODUCT_IMAGES_KV", "id": "KV_IMAGES_NAMESPACE_ID" }
+  ],
+  "d1_databases": [
+    {
+      "binding": "NEXT_TAG_CACHE_D1",
+      "database_name": "luxury-fashion-store-tag-cache",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "keep_vars": true,
+  "observability": { "enabled": true }
+}

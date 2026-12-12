@@ -6,6 +6,9 @@
 //   - .dev.vars              runtime values, uploaded with `--secrets-file`
 //   - .env.production.local  build-time values (NEXT_PUBLIC_*, DATABASE_URL, AUTH_SECRET)
 // It also puts the D1 database id into the runner's copy of wrangler.jsonc.
+// With CF_STORAGE_MODE=kv-free it first copies the card-free configuration from
+// cloudflare/free-preview/ (Workers KV instead of R2) over the runner's copies of
+// wrangler.jsonc and open-next.config.ts.
 // No value is ever printed: secrets are masked and only "set / not set" is reported.
 //
 // Usage (CI): npx tsx scripts/cloudflare/prepare-preview.ts
@@ -50,6 +53,18 @@ const BUILD_KEYS = [
 
 const values: Record<string, string> = {};
 for (const key of new Set<string>([...RUNTIME_KEYS, ...BUILD_KEYS])) values[key] = get(key);
+
+// --- Storage mode: "r2" (default) or "kv-free" (no payment method needed) -------
+const mode = get("CF_STORAGE_MODE") || "r2";
+if (mode !== "r2" && mode !== "kv-free") errors.push(`Variable CF_STORAGE_MODE must be "r2" or "kv-free" (got "${mode}").`);
+const kvFree = mode === "kv-free";
+const kvCacheId = get("CF_KV_CACHE_ID");
+const kvImagesId = get("CF_KV_IMAGES_ID");
+if (kvFree) {
+  if (!/^[0-9a-f]{32}$/i.test(kvCacheId)) errors.push("Variable CF_KV_CACHE_ID is missing or not a KV namespace id (32 characters).");
+  if (!/^[0-9a-f]{32}$/i.test(kvImagesId)) errors.push("Variable CF_KV_IMAGES_ID is missing or not a KV namespace id (32 characters).");
+  if (kvCacheId && kvCacheId === kvImagesId) errors.push("CF_KV_CACHE_ID and CF_KV_IMAGES_ID must be two different KV namespaces.");
+}
 
 // --- Cloudflare access -------------------------------------------------------
 if (!get("CLOUDFLARE_API_TOKEN")) errors.push("Secret CLOUDFLARE_API_TOKEN is missing.");
@@ -106,7 +121,11 @@ if (!/^https:\/\/[^/]+$/.test(values.NEXT_PUBLIC_SITE_URL)) {
   errors.push("Variable NEXT_PUBLIC_SITE_URL is missing (expected https://preview-luxury-fashion-store.<subdomain>.workers.dev).");
 }
 values.R2_PUBLIC_URL = values.R2_PUBLIC_URL.replace(/\/+$/, "");
-if (!/^https:\/\/[^/]+$/.test(values.R2_PUBLIC_URL)) errors.push("Variable R2_PUBLIC_URL is missing (public URL of the R2 bucket, e.g. https://pub-xxxx.r2.dev).");
+if (kvFree) {
+  values.R2_PUBLIC_URL = ""; // photos are stored in Workers KV and served by /bilder/...
+} else if (!/^https:\/\/[^/]+$/.test(values.R2_PUBLIC_URL)) {
+  errors.push("Variable R2_PUBLIC_URL is missing (public URL of the R2 bucket, e.g. https://pub-xxxx.r2.dev).");
+}
 
 // --- Payments: Stripe TEST mode only, Vipps test environment ------------------------
 const stripeKey = values.STRIPE_SECRET_KEY;
@@ -143,14 +162,26 @@ fs.writeFileSync(".dev.vars", header + RUNTIME_KEYS.filter((k) => values[k]).map
 fs.writeFileSync(".env.production.local", header + BUILD_KEYS.filter((k) => values[k]).map(line).join("\n") + "\n", { mode: 0o600 });
 
 const wranglerPath = "wrangler.jsonc";
+if (kvFree) {
+  fs.copyFileSync("cloudflare/free-preview/wrangler.jsonc", wranglerPath);
+  fs.copyFileSync("cloudflare/free-preview/open-next.config.ts", "open-next.config.ts");
+}
 const placeholder = "00000000-0000-0000-0000-000000000000";
-const wrangler = fs.readFileSync(wranglerPath, "utf8");
+let wrangler = fs.readFileSync(wranglerPath, "utf8");
 if (wrangler.includes(placeholder)) {
-  fs.writeFileSync(wranglerPath, wrangler.replace(placeholder, d1Id));
+  wrangler = wrangler.replace(placeholder, d1Id);
 } else if (!wrangler.includes(d1Id)) {
   console.log("::error::wrangler.jsonc has neither the D1 placeholder nor CF_D1_DATABASE_ID.");
   process.exit(1);
 }
+if (kvFree) {
+  wrangler = wrangler.replace("KV_CACHE_NAMESPACE_ID", kvCacheId).replace("KV_IMAGES_NAMESPACE_ID", kvImagesId);
+  if (/r2_buckets|NAMESPACE_ID/.test(wrangler.replace(/\/\/.*$/gm, ""))) {
+    console.log("::error::Card-free configuration still references R2 or a missing KV id.");
+    process.exit(1);
+  }
+}
+fs.writeFileSync(wranglerPath, wrangler);
 
 // --- Summary (no values) ------------------------------------------------------------------
 const yes = (b: boolean) => (b ? "yes" : "no");
@@ -160,6 +191,7 @@ const summary = [
   "| Item | Status |",
   "| --- | --- |",
   `| Target | Preview upload only (\`wrangler versions upload\`), no production deploy |`,
+  `| Storage | ${kvFree ? "Workers KV + D1 (card-free)" : "R2 + D1"} |`,
   `| Admin login configured | yes |`,
   `| AUTH_SECRET stored | ${yes(Boolean(get("AUTH_SECRET")))} |`,
   `| Stripe (test mode) | ${yes(Boolean(stripeKey))} |`,

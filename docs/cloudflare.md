@@ -442,7 +442,22 @@ The `IMAGES` binding is used only by Next.js image optimisation. Product photos
 ### Known adapter limitations
 
 - `proxy.ts` (Node.js middleware) support is marked experimental by OpenNext.
-- Next.js Cache Components are "not fully supported" by OpenNext yet
-  (opennextjs-cloudflare PR #1318). The shop, checkout, admin area and cache
-  refresh after a product change (`updateTag`) were tested locally in
-  `workerd`; repeat the A11 checklist on the preview URL.
+- **Known issue (not fixed): pages can return error 500 after a product edit.**
+  Next.js Cache Components are "not fully supported" by OpenNext
+  (`@opennextjs/cloudflare` 1.21.0, the latest release; opennextjs-cloudflare
+  PR #1318). Local `workerd` tests showed that after a product is changed in
+  `/admin`, re-rendering a cached static page can hang in the Workers runtime.
+  The home page and some product pages then return 500 until the next upload
+  (each upload rebuilds the cache). Category pages, search, checkout and
+  `/admin` are not affected. Do not go live on Cloudflare until this is
+  resolved; Vercel (Node.js) is not affected.
+
+### Card-free preview (Workers KV instead of R2)
+
+R2 requires a payment method; Workers KV, D1 and Workers Free do not. Set the
+GitHub variable `CF_STORAGE_MODE` to `kv-free` and provide `CF_KV_CACHE_ID`
+and `CF_KV_IMAGES_ID` (two KV namespaces created in the dashboard under
+Storage & Databases → KV). `R2_PUBLIC_URL` is then not needed. The workflow
+copies `cloudflare/free-preview/wrangler.jsonc` and `open-next.config.ts` over
+the root files on the runner only. Admin photo uploads are stored in KV and
+served from `/bilder/...`. The known issue above applies to this mode too.
