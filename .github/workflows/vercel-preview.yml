@@ -1,0 +1,144 @@
+# Vercel PREVIEW deployment, built on Vercel's servers (free Hobby plan, no credit card).
+#
+# Safety:
+# - Only `vercel deploy --environment preview`: no production deployment command exists here.
+#   The Vercel project is created by the CLI without a Git connection, so `main` is never
+#   deployed automatically; vercel.json also disables Git deployments.
+# - Runs only on branch claude/stoic-archimedes-s40a4i, only when the repository variable
+#   VERCEL_PREVIEW_ENABLED is "true", and only when deploy/vercel-preview-request.txt changes.
+# - The job uses the GitHub environment "vercel-preview": add yourself as a required reviewer
+#   there so every run waits for your approval before it can read any secret.
+# - Stripe live keys are refused; Vipps and all carriers are forced into test mode.
+#
+# Step-by-step guide: docs/vercel-preview.md
+name: Vercel Preview
+
+on:
+  push:
+    branches: [claude/stoic-archimedes-s40a4i]
+    paths: [deploy/vercel-preview-request.txt]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    name: Deploy Vercel Preview
+    if: github.ref == 'refs/heads/claude/stoic-archimedes-s40a4i' && vars.VERCEL_PREVIEW_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment:
+      name: vercel-preview
+      url: https://${{ vars.VERCEL_PREVIEW_ALIAS }}
+    env:
+      VERCEL_TELEMETRY_DISABLED: "1"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out the branch
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Safety check (Preview only)
+        run: |
+          set -euo pipefail
+          if grep -nE -- '--prod\b|"production"' scripts/vercel/deploy-preview.ts | grep -v 'includes'; then
+            echo "::error::Production deployment flag found in the deploy script: refusing."; exit 1
+          fi
+          grep -q -- '"--environment", "preview"' scripts/vercel/deploy-preview.ts
+          echo "OK: this job only creates a Vercel Preview deployment."
+
+      - name: Apply database migrations (only if VERCEL_PREVIEW_RUN_MIGRATIONS is "true")
+        if: vars.VERCEL_PREVIEW_RUN_MIGRATIONS == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then echo "::error::Secret DATABASE_URL_DIRECT (Neon direct URL) is required for migrations."; exit 1; fi
+          host=$(node -e 'try{const u=new URL(process.env.DATABASE_URL);console.log(u.hostname)}catch{}')
+          [ -n "$host" ] && echo "::add-mask::$host"
+          npx prisma migrate deploy --schema prisma/schema.postgres.prisma
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT }}
+
+      - name: Load demo products if the database is empty (only if VERCEL_PREVIEW_SEED_IF_EMPTY is "true")
+        if: vars.VERCEL_PREVIEW_SEED_IF_EMPTY == 'true'
+        run: |
+          set -euo pipefail
+          if [ -z "${DATABASE_URL:-}" ]; then echo "::error::Secret DATABASE_URL_DIRECT (Neon direct URL) is required."; exit 1; fi
+          host=$(node -e 'try{const u=new URL(process.env.DATABASE_URL);console.log(u.hostname)}catch{}')
+          [ -n "$host" ] && echo "::add-mask::$host"
+          npm run db:prod:generate
+          npx tsx scripts/cloudflare/seed-if-empty.ts
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL_DIRECT }}
+
+      - name: Deploy the Preview (never production)
+        run: npx tsx scripts/vercel/deploy-preview.ts
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_SCOPE: ${{ vars.VERCEL_SCOPE }}
+          VERCEL_PROJECT_NAME: ${{ vars.VERCEL_PROJECT_NAME }}
+          VERCEL_PREVIEW_ALIAS: ${{ vars.VERCEL_PREVIEW_ALIAS }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          AUTH_SECRET: ${{ secrets.AUTH_SECRET }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          ADMIN_PASSWORD_HASH: ${{ secrets.ADMIN_PASSWORD_HASH }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          VIPPS_CLIENT_ID: ${{ secrets.VIPPS_CLIENT_ID }}
+          VIPPS_CLIENT_SECRET: ${{ secrets.VIPPS_CLIENT_SECRET }}
+          VIPPS_SUBSCRIPTION_KEY: ${{ secrets.VIPPS_SUBSCRIPTION_KEY }}
+          VIPPS_WEBHOOK_SECRET: ${{ secrets.VIPPS_WEBHOOK_SECRET }}
+          VIPPS_MERCHANT_SERIAL_NUMBER: ${{ vars.VIPPS_MERCHANT_SERIAL_NUMBER }}
+          BRING_API_UID: ${{ secrets.BRING_API_UID || vars.BRING_API_UID }}
+          BRING_API_KEY: ${{ secrets.BRING_API_KEY }}
+          BRING_CUSTOMER_NUMBER: ${{ vars.BRING_CUSTOMER_NUMBER }}
+          BRING_SERVICES: ${{ vars.BRING_SERVICES }}
+          POSTNORD_CLIENT_ID: ${{ secrets.POSTNORD_CLIENT_ID || vars.POSTNORD_CLIENT_ID }}
+          POSTNORD_CLIENT_SECRET: ${{ secrets.POSTNORD_CLIENT_SECRET }}
+          POSTNORD_CUSTOMER_NUMBER: ${{ vars.POSTNORD_CUSTOMER_NUMBER }}
+          POSTNORD_SERVICES: ${{ vars.POSTNORD_SERVICES }}
+          POSTNORD_PICKUP_TYPE: ${{ vars.POSTNORD_PICKUP_TYPE }}
+          HELTHJEM_CLIENT_ID: ${{ secrets.HELTHJEM_CLIENT_ID || vars.HELTHJEM_CLIENT_ID }}
+          HELTHJEM_CLIENT_SECRET: ${{ secrets.HELTHJEM_CLIENT_SECRET }}
+          HELTHJEM_SHOP_ID: ${{ vars.HELTHJEM_SHOP_ID }}
+          HELTHJEM_PRICE_HOME_NOK: ${{ vars.HELTHJEM_PRICE_HOME_NOK }}
+          HELTHJEM_PRICE_SERVICE_POINT_NOK: ${{ vars.HELTHJEM_PRICE_SERVICE_POINT_NOK }}
+          HELTHJEM_PRICE_LOCKER_NOK: ${{ vars.HELTHJEM_PRICE_LOCKER_NOK }}
+          SHIPPING_FIXED_RATES: ${{ vars.SHIPPING_FIXED_RATES }}
+          SHIP_FROM_NAME: ${{ vars.SHIP_FROM_NAME }}
+          SHIP_FROM_ADDRESS: ${{ vars.SHIP_FROM_ADDRESS }}
+          SHIP_FROM_POSTAL_CODE: ${{ vars.SHIP_FROM_POSTAL_CODE }}
+          SHIP_FROM_CITY: ${{ vars.SHIP_FROM_CITY }}
+          SHIP_FROM_PHONE: ${{ vars.SHIP_FROM_PHONE }}
+          SHIP_FROM_EMAIL: ${{ vars.SHIP_FROM_EMAIL }}
+          PARCEL_DEFAULT_LENGTH_CM: ${{ vars.PARCEL_DEFAULT_LENGTH_CM }}
+          PARCEL_DEFAULT_WIDTH_CM: ${{ vars.PARCEL_DEFAULT_WIDTH_CM }}
+          PARCEL_DEFAULT_HEIGHT_CM: ${{ vars.PARCEL_DEFAULT_HEIGHT_CM }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+          ORDER_NOTIFICATION_EMAIL: ${{ secrets.ORDER_NOTIFICATION_EMAIL || vars.ORDER_NOTIFICATION_EMAIL }}
+          BLOB_READ_WRITE_TOKEN: ${{ secrets.BLOB_READ_WRITE_TOKEN }}
+          NEXT_PUBLIC_FREE_SHIPPING_THRESHOLD_NOK: ${{ vars.NEXT_PUBLIC_FREE_SHIPPING_THRESHOLD_NOK }}
+          NEXT_PUBLIC_COMPANY_NAME: ${{ vars.NEXT_PUBLIC_COMPANY_NAME }}
+          NEXT_PUBLIC_COMPANY_LEGAL_NAME: ${{ vars.NEXT_PUBLIC_COMPANY_LEGAL_NAME }}
+          NEXT_PUBLIC_COMPANY_ORG_NUMBER: ${{ vars.NEXT_PUBLIC_COMPANY_ORG_NUMBER }}
+          NEXT_PUBLIC_COMPANY_ADDRESS: ${{ vars.NEXT_PUBLIC_COMPANY_ADDRESS }}
+          NEXT_PUBLIC_COMPANY_EMAIL: ${{ vars.NEXT_PUBLIC_COMPANY_EMAIL }}
+          NEXT_PUBLIC_COMPANY_PHONE: ${{ vars.NEXT_PUBLIC_COMPANY_PHONE }}
+          NEXT_PUBLIC_COMPANY_HOURS: ${{ vars.NEXT_PUBLIC_COMPANY_HOURS }}
+          NEXT_PUBLIC_MAP_TILE_URL: ${{ vars.NEXT_PUBLIC_MAP_TILE_URL }}
+          NEXT_PUBLIC_MAP_TILE_ATTRIBUTION: ${{ vars.NEXT_PUBLIC_MAP_TILE_ATTRIBUTION }}

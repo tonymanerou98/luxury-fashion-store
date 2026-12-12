@@ -1,0 +1,14 @@
+# Files never uploaded to Vercel by `vercel deploy` (GitHub Actions preview).
+.git
+node_modules
+.next
+.open-next
+.wrangler
+.vercel
+.env*
+!.env.example
+.dev.vars
+.dev.vars.*
+prisma/*.db
+prisma/*.db-journal
+public/uploads
