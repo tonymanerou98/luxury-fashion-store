@@ -1,6 +1,6 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "nextjs",
-  "buildCommand": "npm run db:prod:generate && npm run build",
+  "buildCommand": "bash scripts/vercel/vercel-build.sh",
   "git": { "deploymentEnabled": false }
 }
